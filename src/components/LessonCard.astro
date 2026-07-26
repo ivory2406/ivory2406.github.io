@@ -1,0 +1,167 @@
+---
+interface Props {
+  href: string;
+  chapter: string;
+  title: string;
+  description: string;
+  tags: string[];
+  status?: "published" | "planned";
+  accent?: "teal" | "warm";
+}
+
+const {
+  href,
+  chapter,
+  title,
+  description,
+  tags,
+  status = "published",
+  accent = "teal",
+} = Astro.props;
+---
+
+<article class:list={["lesson-card", accent, { planned: status === "planned" }]}>
+  <div class="card-top">
+    <span class="chapter">{chapter}</span>
+    <span class="status">{status === "published" ? "已发布" : "计划中"}</span>
+  </div>
+  <h3>{title}</h3>
+  <p>{description}</p>
+  <div class="tags">
+    {tags.map((tag) => <span>{tag}</span>)}
+  </div>
+  {
+    status === "published" ? (
+      <a href={href} class="card-link" aria-label={`阅读 ${title}`}>
+        开始阅读 <span aria-hidden="true">→</span>
+      </a>
+    ) : (
+      <span class="card-link muted">持续更新中</span>
+    )
+  }
+</article>
+
+<style>
+  .lesson-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 390px;
+    padding: 26px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--paper-strong);
+    transition:
+      transform 180ms ease,
+      border-color 180ms ease;
+  }
+
+  .lesson-card::after {
+    position: absolute;
+    right: -45px;
+    bottom: -55px;
+    width: 170px;
+    height: 170px;
+    border: 34px solid var(--accent-soft);
+    border-radius: 50%;
+    content: "";
+    opacity: 0.9;
+  }
+
+  .lesson-card.warm::after {
+    border-color: var(--warm-soft);
+  }
+
+  .lesson-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-5px);
+  }
+
+  .lesson-card.planned {
+    min-height: 330px;
+    background: rgba(255, 253, 248, 0.55);
+  }
+
+  .card-top,
+  .tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .card-top {
+    justify-content: space-between;
+  }
+
+  .chapter {
+    color: var(--accent-dark);
+    font-size: 0.72rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+  }
+
+  .warm .chapter {
+    color: var(--warm);
+  }
+
+  .status {
+    color: var(--ink-faint);
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  h3 {
+    max-width: 460px;
+    margin: 44px 0 14px;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: clamp(1.75rem, 3vw, 2.35rem);
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.16;
+  }
+
+  p {
+    max-width: 500px;
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.93rem;
+  }
+
+  .tags {
+    margin-top: 22px;
+  }
+
+  .tags span {
+    padding: 4px 8px;
+    border-radius: 999px;
+    color: var(--ink-soft);
+    background: var(--paper-muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+  }
+
+  .card-link {
+    position: relative;
+    z-index: 1;
+    display: inline-flex;
+    gap: 8px;
+    align-items: center;
+    align-self: start;
+    margin-top: auto;
+    padding-top: 34px;
+    color: var(--accent-dark);
+    font-size: 0.85rem;
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  .warm .card-link {
+    color: var(--warm);
+  }
+
+  .card-link.muted {
+    color: var(--ink-faint);
+  }
+</style>

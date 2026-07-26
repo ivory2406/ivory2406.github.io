@@ -1,0 +1,162 @@
+---
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="关于这个网站"
+  description="ivory2406 的 AI Infra 学习笔记：面向零基础读者，用推理流程、系统架构和工程指标建立完整认知。"
+>
+  <section class="about-hero">
+    <div class="shell">
+      <p class="eyebrow">About this project</p>
+      <h1 class="display">为什么写<br />AI Infra 入门？</h1>
+    </div>
+  </section>
+
+  <section class="shell about-grid">
+    <div class="manifesto">
+      <p>
+        很多 AI 教程从模型公式开始，很多 Infra 文章又默认读者已经懂 GPU、分布式和在线服务。中间缺了一条可以走过去的路。
+      </p>
+      <p>
+        这个网站尝试从具体问题出发：一张图片是怎么生成的？一个 LLM
+        请求为什么会卡住？显存里到底放了什么？然后逐步把模型、计算、内存、网络和调度连接起来。
+      </p>
+    </div>
+
+    <div class="method">
+      <div>
+        <span>01</span>
+        <h2>先讲数据流</h2>
+        <p>输入经过哪些组件、产生什么中间状态、最后如何得到输出。</p>
+      </div>
+      <div>
+        <span>02</span>
+        <h2>再讲性能</h2>
+        <p>时间花在哪里、显存被谁占用、吞吐为什么上不去。</p>
+      </div>
+      <div>
+        <span>03</span>
+        <h2>最后讲取舍</h2>
+        <p>论文方案什么时候有效，生产环境又会多出哪些约束。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="shell author-card">
+    <div class="author-mark">i</div>
+    <div>
+      <p class="eyebrow">Author</p>
+      <h2>ivory2406</h2>
+      <p>记录自己理解 AI Infra 的过程，也希望这些笔记能成为其他初学者的第一张地图。</p>
+      <a class="button secondary" href="https://github.com/ivory2406" target="_blank" rel="noreferrer">
+        在 GitHub 上找到我 ↗
+      </a>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .about-hero {
+    padding: 90px 0 78px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-strong);
+  }
+
+  .about-grid {
+    display: grid;
+    grid-template-columns: 0.9fr 1.1fr;
+    gap: 90px;
+    padding-top: 90px;
+  }
+
+  .manifesto {
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: clamp(1.45rem, 2.8vw, 2.05rem);
+    line-height: 1.55;
+  }
+
+  .manifesto p {
+    margin-top: 0;
+  }
+
+  .method {
+    border-top: 1px solid var(--line);
+  }
+
+  .method > div {
+    display: grid;
+    grid-template-columns: 48px 1fr;
+    padding: 22px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .method span {
+    color: var(--accent);
+    font-family: Georgia, serif;
+    font-style: italic;
+  }
+
+  .method h2,
+  .author-card h2 {
+    margin: 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.45rem;
+    font-weight: 500;
+  }
+
+  .method p,
+  .author-card p {
+    grid-column: 2;
+    margin: 5px 0 0;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+
+  .author-card {
+    display: grid;
+    grid-template-columns: 200px 1fr;
+    gap: 48px;
+    align-items: center;
+    margin-top: 100px;
+    padding: 42px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--paper-strong);
+  }
+
+  .author-mark {
+    display: grid;
+    width: 160px;
+    height: 160px;
+    border-radius: 50% 50% 50% 16%;
+    color: var(--paper-strong);
+    background: var(--accent);
+    font-family: Georgia, serif;
+    font-size: 6rem;
+    font-style: italic;
+    place-items: center;
+  }
+
+  .author-card p {
+    grid-column: auto;
+    max-width: 580px;
+  }
+
+  .author-card .button {
+    margin-top: 20px;
+  }
+
+  @media (max-width: 760px) {
+    .about-grid,
+    .author-card {
+      grid-template-columns: 1fr;
+    }
+
+    .author-mark {
+      width: 110px;
+      height: 110px;
+      font-size: 4rem;
+    }
+  }
+</style>

@@ -1,0 +1,488 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "one-sentence", text: "一句话理解 Diffusion" },
+  { depth: 2, slug: "components", text: "五个核心组件" },
+  { depth: 2, slug: "inference-flow", text: "完整推理流程" },
+  { depth: 2, slug: "concepts", text: "三个关键概念" },
+  { depth: 2, slug: "infra-view", text: "从 AI Infra 看瓶颈" },
+  { depth: 2, slug: "next", text: "学完应该记住什么" },
+];
+
+const components = [
+  ["Tokenizer", "把文字切成 token，并转换成模型能读取的 ID。"],
+  ["CLIP Text Encoder", "把 token 编码成带上下文的文本向量，告诉模型“要画什么”。"],
+  ["UNet", "反复观察当前带噪 latent，并预测应该去掉的噪声。"],
+  ["Scheduler", "决定每一步从哪个噪声强度走到下一个噪声强度。"],
+  ["VAE Decoder", "把压缩潜空间里的结果还原成最终像素图。"],
+];
+---
+
+<ArticleLayout
+  title="Diffusion：一张图看懂文生图推理"
+  description="不从公式开始。沿着一条数据流，看 prompt 如何经过 CLIP、UNet、Scheduler 和 VAE，最终从随机噪声变成图片。"
+  chapter="01"
+  readingTime="约 12 分钟"
+  difficulty="零基础"
+  updated="2026-07-06"
+  tags={["Stable Diffusion", "CLIP", "UNet", "VAE", "Scheduler"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>先记住</span>
+    <p>
+      Diffusion 推理不是“一次前向计算直接出图”，而是让 UNet
+      在潜空间里重复去噪很多次，再由 VAE 把最终 latent 解码成图片。
+    </p>
+  </div>
+
+  <h2 id="one-sentence">一句话理解 Diffusion</h2>
+
+  <p>
+    假设你面前是一张完全被雪花噪点覆盖的图片。Diffusion
+    模型做的事情，就是在文字提示的指导下，一点点判断“哪些是噪声”，再把它们去掉。
+  </p>
+
+  <p>
+    训练时，模型学习的是<strong>如何识别不同噪声强度下的噪声</strong>；推理时，我们从一团随机噪声出发，反复调用这个能力，逐步得到一张符合 prompt 的图片。
+  </p>
+
+  <div class="compare">
+    <div>
+      <small>训练</small>
+      <strong>图片 → 加噪 → 学会预测噪声</strong>
+      <p>随机选择一个噪声强度，让模型猜加入了什么噪声。</p>
+    </div>
+    <div>
+      <small>推理</small>
+      <strong>随机噪声 → 反复去噪 → 图片</strong>
+      <p>从高噪声开始，沿 scheduler 选择的时间步逐渐变干净。</p>
+    </div>
+  </div>
+
+  <p>
+    Stable Diffusion 还有一个重要变化：它并不直接在 512×512
+    的像素上反复计算，而是在更小的<strong>潜空间（latent space）</strong>里工作。以 SD1.x
+    为例，512×512 图片通常对应一个 4×64×64 的 latent，大幅降低计算量。
+  </p>
+
+  <h2 id="components">五个核心组件</h2>
+
+  <div class="component-list">
+    {
+      components.map(([name, description], index) => (
+        <div>
+          <span>{String(index + 1).padStart(2, "0")}</span>
+          <strong>{name}</strong>
+          <p>{description}</p>
+        </div>
+      ))
+    }
+  </div>
+
+  <h3>它们可以分成三组</h3>
+
+  <ul>
+    <li><strong>理解文字：</strong>Tokenizer + CLIP Text Encoder。</li>
+    <li><strong>反复生成：</strong>UNet + Scheduler。</li>
+    <li><strong>还原图片：</strong>VAE Decoder。</li>
+  </ul>
+
+  <p>
+    其中 UNet 是主要计算热点，因为它会在每个采样步骤都执行一次；开启 CFG
+    时，正向提示词和无条件/反向提示词通常还会一起参与计算。
+  </p>
+
+  <h2 id="inference-flow">完整推理流程</h2>
+
+  <div class="flow">
+    <div class="flow-step">
+      <span class="number">01</span>
+      <div>
+        <small>LOAD</small>
+        <h3>加载管线</h3>
+        <p>加载 Tokenizer、CLIP、UNet、VAE 和 Scheduler，并把模型权重放到 CPU、GPU 或其他加速器。</p>
+      </div>
+      <span class="shape">weights</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step">
+      <span class="number">02</span>
+      <div>
+        <small>ENCODE</small>
+        <h3>把 prompt 变成文本向量</h3>
+        <p>Tokenizer 先切词，CLIP 再编码。SD1.x 的 CLIP 文本输入通常最多 77 个 token（包含特殊 token）。</p>
+      </div>
+      <span class="shape">77 × hidden</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step featured">
+      <span class="number">03</span>
+      <div>
+        <small>DENOISE LOOP</small>
+        <h3>在潜空间反复去噪</h3>
+        <p>从随机 latent 开始：UNet 预测噪声，文本通过 cross-attention 注入条件，Scheduler 再更新 latent。循环约 20–50 步。</p>
+        <div class="mini-loop">
+          noisy latent <span>→</span> UNet <span>→</span> noise prediction <span>→</span> Scheduler
+        </div>
+      </div>
+      <span class="shape">4 × 64 × 64</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step">
+      <span class="number">04</span>
+      <div>
+        <small>DECODE</small>
+        <h3>VAE 解码到像素空间</h3>
+        <p>干净 latent 经过 VAE Decoder，上采样并还原为 RGB 图片。</p>
+      </div>
+      <span class="shape">3 × 512 × 512</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step">
+      <span class="number">05</span>
+      <div>
+        <small>POST PROCESS</small>
+        <h3>安全检查与超分</h3>
+        <p>根据产品需要进行安全审查、颜色处理或使用 Upscaler 放大图片。</p>
+      </div>
+      <span class="shape">image</span>
+    </div>
+  </div>
+
+  <h3>一段最小化代码</h3>
+
+  <pre><code>import torch
+from diffusers import StableDiffusionPipeline
+
+pipe = StableDiffusionPipeline.from_pretrained(
+    "segmind/tiny-sd",
+    torch_dtype=torch.bfloat16,
+).to("cuda")
+
+image = pipe(
+    "a small robot learning computer systems, editorial illustration",
+    num_inference_steps=25,
+    guidance_scale=7.5,
+).images[0]
+
+image.save("result.png")</code></pre>
+
+  <p>
+    这几行代码看起来只调用了一次 <code>pipe()</code>，但内部实际完成了文本编码、latent
+    初始化、多轮 UNet 去噪、Scheduler 更新与 VAE 解码。
+  </p>
+
+  <h2 id="concepts">三个关键概念</h2>
+
+  <h3>1. Timestep 不是“第几次循环”那么简单</h3>
+
+  <p>
+    训练通常定义了一条完整的加噪时间轴，例如 0–999：数值越大，噪声越强。推理不需要走满
+    1000 步，Scheduler 会从中选择几十个 timestep，像数值求解器一样大步向低噪声区域前进。
+  </p>
+
+  <div class="timeline" aria-label="Diffusion timestep 示意">
+    <span>t = 999<br /><small>接近纯噪声</small></span>
+    <div><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <span>t = 0<br /><small>接近原图</small></span>
+  </div>
+
+  <h3>2. CFG 让图片更“听话”</h3>
+
+  <p>
+    Classifier-Free Guidance（CFG）会比较“有条件”和“无条件”的噪声预测，再放大 prompt
+    带来的方向。Guidance scale 越高通常越贴合文字，但过高会让颜色、结构变得不自然。
+  </p>
+
+  <pre><code>guided_noise =
+    unconditional_noise
+    + guidance_scale * (conditional_noise - unconditional_noise)</code></pre>
+
+  <h3>3. Cross-Attention 是文字控制图像的入口</h3>
+
+  <p>
+    UNet 处理的是图像 latent，CLIP 输出的是文本向量。Cross-Attention
+    让图像特征去“查询”文本语义，因此“红色汽车”“下雨的街道”等条件能在去噪过程中影响空间结构。
+  </p>
+
+  <h2 id="infra-view">从 AI Infra 看瓶颈</h2>
+
+  <div class="infra-grid">
+    <div>
+      <small>COMPUTE</small>
+      <h3>UNet 重复执行</h3>
+      <p>采样 25 步意味着 UNet 至少运行 25 次。分辨率、batch 和 CFG 都会放大计算量。</p>
+    </div>
+    <div>
+      <small>MEMORY</small>
+      <h3>权重与中间激活</h3>
+      <p>半精度、量化、attention slicing 和 offload 会改变显存占用与速度。</p>
+    </div>
+    <div>
+      <small>LATENCY</small>
+      <h3>步数是直接旋钮</h3>
+      <p>减少 sampling steps 通常能近似线性降低延迟，但质量取决于 Scheduler 和模型蒸馏。</p>
+    </div>
+    <div>
+      <small>THROUGHPUT</small>
+      <h3>批处理不总是免费</h3>
+      <p>更大 batch 能提高利用率，也会增加显存、排队时间和单请求延迟。</p>
+    </div>
+  </div>
+
+  <h3>常见优化方向</h3>
+
+  <ul>
+    <li><strong>降低精度：</strong>FP16/BF16、权重量化，减少显存和带宽压力。</li>
+    <li><strong>优化 Attention：</strong>使用更高效内核，减少中间张量与访存。</li>
+    <li><strong>编译与融合：</strong>减少 Python、kernel launch 和算子间开销。</li>
+    <li><strong>减少采样步数：</strong>更强 Scheduler、蒸馏模型或 consistency 类方法。</li>
+    <li><strong>并行与批处理：</strong>在吞吐、延迟和显存之间寻找目标工作负载的平衡点。</li>
+  </ul>
+
+  <blockquote>
+    <strong>Infra 视角的核心：</strong>模型架构决定“每一步算什么”，Scheduler
+    决定“要算多少步”，部署系统决定“这些计算如何映射到硬件并服务多个用户”。
+  </blockquote>
+
+  <h2 id="next">学完应该记住什么</h2>
+
+  <ol>
+    <li>Diffusion 从随机噪声开始，通过多步去噪生成图片。</li>
+    <li>Stable Diffusion 在较小的 latent 空间工作，最后才通过 VAE 回到像素空间。</li>
+    <li>CLIP 提供文本条件，UNet 预测噪声，Scheduler 决定更新路径。</li>
+    <li>UNet 的重复执行是主要计算来源；分辨率、步数、batch 和 CFG 都影响成本。</li>
+    <li>一次简单的 Pipeline 调用背后，是一个包含多个模型和循环调度的推理系统。</li>
+  </ol>
+
+  <div class="next-card">
+    <span>下一篇 · 02</span>
+    <h3>从单模型推理，走到 LLM 在线服务</h3>
+    <p>接下来理解 Prefill、Decode 与 KV Cache，以及为什么生产系统开始把它们分开部署。</p>
+    <a href="/learn/pd-disaggregation/">继续：PD 分离 →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .next-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway span,
+  .next-card > span {
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.28rem;
+    line-height: 1.6;
+  }
+
+  .compare,
+  .infra-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 26px 0;
+  }
+
+  .compare > div,
+  .infra-grid > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 253, 248, 0.72);
+  }
+
+  .compare small,
+  .infra-grid small,
+  .flow-step small {
+    color: var(--accent-dark);
+    font-size: 0.65rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+  }
+
+  .compare strong {
+    display: block;
+    margin-top: 10px;
+    line-height: 1.4;
+  }
+
+  .compare p,
+  .infra-grid p {
+    margin-bottom: 0;
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  .component-list {
+    margin: 24px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .component-list > div {
+    display: grid;
+    grid-template-columns: 48px 170px 1fr;
+    gap: 16px;
+    padding: 16px 0;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .component-list span {
+    color: var(--accent);
+    font-family: Georgia, serif;
+    font-style: italic;
+  }
+
+  .component-list p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+  }
+
+  .flow {
+    margin: 28px 0;
+  }
+
+  .flow-step {
+    display: grid;
+    grid-template-columns: 48px 1fr auto;
+    gap: 16px;
+    align-items: start;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .flow-step.featured {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .number {
+    color: var(--accent);
+    font-family: Georgia, serif;
+    font-size: 1.2rem;
+    font-style: italic;
+  }
+
+  .flow-step h3 {
+    margin: 4px 0 6px;
+  }
+
+  .flow-step p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+  }
+
+  .shape {
+    padding: 5px 8px;
+    border-radius: 999px;
+    color: var(--ink-faint);
+    background: var(--paper-muted);
+    font-family: ui-monospace, monospace;
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  .connector {
+    height: 28px;
+    color: var(--ink-faint);
+    text-align: center;
+  }
+
+  .mini-loop {
+    margin-top: 12px;
+    padding: 9px;
+    border: 1px dashed rgba(15, 118, 110, 0.4);
+    border-radius: 8px;
+    color: var(--accent-dark);
+    font-family: ui-monospace, monospace;
+    font-size: 0.68rem;
+  }
+
+  .mini-loop span {
+    padding-inline: 3px;
+  }
+
+  .timeline {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 14px;
+    align-items: center;
+    margin: 24px 0;
+    font-size: 0.76rem;
+  }
+
+  .timeline > div {
+    display: flex;
+    justify-content: space-between;
+    height: 8px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--warm), var(--accent));
+  }
+
+  .timeline i {
+    width: 2px;
+    height: 16px;
+    margin-top: -4px;
+    background: var(--paper-strong);
+  }
+
+  .timeline small {
+    color: var(--ink-faint);
+  }
+
+  .infra-grid h3 {
+    margin: 7px 0 0;
+  }
+
+  .next-card {
+    margin-top: 48px;
+    background: var(--warm-soft);
+  }
+
+  .next-card h3 {
+    margin-top: 10px;
+  }
+
+  .next-card a {
+    display: inline-flex;
+    margin-top: 8px;
+    color: var(--warm);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .compare,
+    .infra-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .component-list > div,
+    .flow-step {
+      grid-template-columns: 40px 1fr;
+    }
+
+    .component-list p,
+    .shape {
+      grid-column: 2;
+    }
+  }
+</style>

@@ -1,0 +1,376 @@
+---
+import LessonCard from "../components/LessonCard.astro";
+import BaseLayout from "../layouts/BaseLayout.astro";
+---
+
+<BaseLayout>
+  <section class="hero">
+    <div class="shell hero-grid">
+      <div class="hero-copy">
+        <p class="eyebrow">Zero to AI Infrastructure</p>
+        <h1 class="display">把 AI 的<br /><em>幕后系统</em><br />讲明白。</h1>
+        <p class="lede">
+          面向零基础读者的 AI Infra 学习笔记。从一张推理流程图出发，逐步理解模型、显存、延迟、分布式与服务架构。
+        </p>
+        <div class="hero-actions">
+          <a class="button" href="/learn/">从第一篇开始 <span aria-hidden="true">→</span></a>
+          <a class="button secondary" href="/about/">这套内容怎么学</a>
+        </div>
+      </div>
+
+      <div class="hero-map" aria-label="AI Infra 学习地图">
+        <div class="map-label">LEARNING MAP / 00</div>
+        <div class="map-core">AI<br />Infra</div>
+        <div class="orbit orbit-one"><span>模型推理</span></div>
+        <div class="orbit orbit-two"><span>系统服务</span></div>
+        <div class="orbit orbit-three"><span>性能工程</span></div>
+        <div class="map-note">模型 × 计算 × 存储 × 网络</div>
+      </div>
+    </div>
+  </section>
+
+  <section class="principles">
+    <div class="shell principle-grid">
+      <p class="principle-label">写作原则</p>
+      <div>
+        <strong>先建立直觉</strong>
+        <span>不用术语堆砌，从“数据怎么流动”开始。</span>
+      </div>
+      <div>
+        <strong>再拆系统</strong>
+        <span>每篇都回答计算、内存、网络和调度各自做什么。</span>
+      </div>
+      <div>
+        <strong>最后谈工程</strong>
+        <span>理解指标、瓶颈、边界与真实生产取舍。</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="lessons shell">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Start here</p>
+        <h2 class="section-title">前两篇，从推理开始。</h2>
+      </div>
+      <p>
+        第一篇看清图像如何从噪声中生成；第二篇进入 LLM
+        服务系统，理解为什么要把 Prefill 和 Decode 拆开。
+      </p>
+    </div>
+
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/diffusion/"
+        chapter="01 · MODEL INFERENCE"
+        title="Diffusion：一张图看懂文生图推理"
+        description="从 prompt 到图片，拆解 Tokenizer、CLIP、UNet、Scheduler 与 VAE 的完整数据流。"
+        tags={["Stable Diffusion", "UNet", "VAE", "Scheduler"]}
+      />
+      <LessonCard
+        href="/learn/pd-disaggregation/"
+        chapter="02 · LLM SERVING"
+        title="PD 分离：LLM 为什么要拆成两个阶段"
+        description="理解 Prefill、Decode、KV Cache、TTFT 与 TPOT，并走到生产调度、网络和成本取舍。"
+        tags={["LLM Serving", "KV Cache", "SLO", "RDMA"]}
+        accent="warm"
+      />
+    </div>
+  </section>
+
+  <section class="roadmap">
+    <div class="shell roadmap-grid">
+      <div>
+        <p class="eyebrow">Roadmap</p>
+        <h2 class="section-title">后面还会学什么？</h2>
+      </div>
+      <ol>
+        <li>
+          <span>03</span>
+          <div><strong>显存与 KV Cache</strong><small>为什么上下文越长越吃显存</small></div>
+        </li>
+        <li>
+          <span>04</span>
+          <div><strong>Continuous Batching</strong><small>如何让一张 GPU 同时服务更多请求</small></div>
+        </li>
+        <li>
+          <span>05</span>
+          <div><strong>并行与通信</strong><small>TP、PP、DP、EP 到底在拆什么</small></div>
+        </li>
+        <li>
+          <span>06</span>
+          <div><strong>性能分析</strong><small>从 TTFT、TPOT 到 Roofline</small></div>
+        </li>
+      </ol>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .hero {
+    padding: 84px 0 70px;
+    overflow: hidden;
+  }
+
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.85fr;
+    gap: 70px;
+    align-items: center;
+  }
+
+  .display em {
+    color: var(--accent);
+    font-style: italic;
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 34px;
+  }
+
+  .hero-map {
+    position: relative;
+    width: min(100%, 470px);
+    aspect-ratio: 1;
+    justify-self: end;
+    border: 1px solid var(--line);
+    border-radius: 50%;
+    background: rgba(255, 253, 248, 0.66);
+  }
+
+  .map-label,
+  .map-note {
+    position: absolute;
+    color: var(--ink-faint);
+    font-size: 0.65rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+  }
+
+  .map-label {
+    top: 10%;
+    left: 12%;
+  }
+
+  .map-note {
+    right: 12%;
+    bottom: 10%;
+  }
+
+  .map-core {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    display: grid;
+    width: 145px;
+    height: 145px;
+    border-radius: 48% 52% 46% 54%;
+    color: var(--paper-strong);
+    background: var(--ink);
+    font-family: Georgia, serif;
+    font-size: 2rem;
+    font-style: italic;
+    line-height: 1;
+    text-align: center;
+    transform: translate(-50%, -50%) rotate(-6deg);
+    place-items: center;
+  }
+
+  .orbit {
+    position: absolute;
+    border: 1px dashed var(--line);
+    border-radius: 50%;
+    inset: 14%;
+  }
+
+  .orbit span {
+    position: absolute;
+    padding: 5px 9px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    color: var(--ink-soft);
+    background: var(--paper-strong);
+    font-size: 0.68rem;
+    font-weight: 800;
+  }
+
+  .orbit-one span {
+    top: -14px;
+    left: 44%;
+  }
+
+  .orbit-two {
+    inset: 25%;
+    transform: rotate(55deg);
+  }
+
+  .orbit-two span {
+    right: -32px;
+    bottom: 19%;
+    transform: rotate(-55deg);
+  }
+
+  .orbit-three {
+    inset: 5%;
+    transform: rotate(-30deg);
+  }
+
+  .orbit-three span {
+    bottom: 11%;
+    left: 5%;
+    transform: rotate(30deg);
+  }
+
+  .principles {
+    border-block: 1px solid var(--line);
+    background: rgba(255, 253, 248, 0.55);
+  }
+
+  .principle-grid {
+    display: grid;
+    grid-template-columns: 0.7fr repeat(3, 1fr);
+    gap: 26px;
+    padding-block: 26px;
+  }
+
+  .principle-label {
+    margin: 0;
+    color: var(--ink-faint);
+    font-size: 0.68rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .principle-grid div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .principle-grid strong {
+    font-size: 0.88rem;
+  }
+
+  .principle-grid span {
+    margin-top: 4px;
+    color: var(--ink-faint);
+    font-size: 0.75rem;
+    line-height: 1.5;
+  }
+
+  .lessons {
+    padding-top: 110px;
+  }
+
+  .section-heading {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 50px;
+    align-items: end;
+    margin-bottom: 34px;
+  }
+
+  .section-heading p:last-child {
+    max-width: 470px;
+    margin: 0 0 10px;
+    color: var(--ink-soft);
+    font-size: 0.92rem;
+  }
+
+  .lesson-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .roadmap {
+    margin-top: 110px;
+    padding: 85px 0;
+    color: var(--paper-strong);
+    background: var(--ink);
+  }
+
+  .roadmap .eyebrow {
+    color: #8ed1c9;
+  }
+
+  .roadmap .eyebrow::before {
+    background: #8ed1c9;
+  }
+
+  .roadmap-grid {
+    display: grid;
+    grid-template-columns: 0.85fr 1.15fr;
+    gap: 80px;
+  }
+
+  .roadmap ol {
+    margin: 0;
+    padding: 0;
+    border-top: 1px solid rgba(255, 255, 255, 0.2);
+    list-style: none;
+  }
+
+  .roadmap li {
+    display: grid;
+    grid-template-columns: 54px 1fr;
+    gap: 16px;
+    padding: 18px 0;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  }
+
+  .roadmap li > span {
+    color: #8ed1c9;
+    font-family: Georgia, serif;
+    font-style: italic;
+  }
+
+  .roadmap li div {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .roadmap small {
+    margin-top: 3px;
+    color: rgba(255, 255, 255, 0.55);
+  }
+
+  @media (max-width: 900px) {
+    .hero-grid,
+    .section-heading,
+    .roadmap-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .hero-map {
+      width: min(90vw, 470px);
+      justify-self: center;
+    }
+
+    .principle-grid {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .principle-label {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 640px) {
+    .hero {
+      padding-top: 58px;
+    }
+
+    .lesson-grid,
+    .principle-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .lessons {
+      padding-top: 76px;
+    }
+  }
+</style>

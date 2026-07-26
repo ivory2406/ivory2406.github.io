@@ -1,0 +1,169 @@
+---
+const pathname = Astro.url.pathname;
+
+const nav = [
+  { href: "/", label: "首页" },
+  { href: "/learn/", label: "学习路径" },
+  { href: "/about/", label: "关于" },
+];
+---
+
+<header class="site-header">
+  <div class="shell nav-shell">
+    <a class="brand" href="/" aria-label="ivory2406 首页">
+      <span class="brand-mark" aria-hidden="true">i</span>
+      <span>
+        <strong>ivory2406</strong>
+        <small>AI Infra Notes</small>
+      </span>
+    </a>
+
+    <nav aria-label="主导航">
+      {
+        nav.map((item) => (
+          <a
+            href={item.href}
+            class:list={[
+              "nav-link",
+              {
+                active:
+                  item.href === "/"
+                    ? pathname === "/"
+                    : pathname.startsWith(item.href),
+              },
+            ]}
+          >
+            {item.label}
+          </a>
+        ))
+      }
+    </nav>
+
+    <a
+      class="github-link"
+      href="https://github.com/ivory2406"
+      target="_blank"
+      rel="noreferrer"
+      aria-label="访问 ivory2406 的 GitHub"
+    >
+      GitHub
+      <span aria-hidden="true">↗</span>
+    </a>
+  </div>
+</header>
+
+<style>
+  .site-header {
+    position: sticky;
+    z-index: 20;
+    top: 0;
+    border-bottom: 1px solid rgba(217, 208, 193, 0.82);
+    background: rgba(245, 240, 230, 0.9);
+    backdrop-filter: blur(16px);
+  }
+
+  .nav-shell {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    min-height: 72px;
+  }
+
+  .brand {
+    display: inline-flex;
+    gap: 10px;
+    align-items: center;
+    justify-self: start;
+    text-decoration: none;
+  }
+
+  .brand-mark {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px 10px 10px 3px;
+    color: var(--paper-strong);
+    background: var(--accent);
+    font-family: Georgia, serif;
+    font-size: 1.35rem;
+    font-style: italic;
+    font-weight: 700;
+    place-items: center;
+  }
+
+  .brand span:last-child {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.1;
+  }
+
+  .brand strong {
+    font-size: 0.9rem;
+    letter-spacing: -0.01em;
+  }
+
+  .brand small {
+    margin-top: 4px;
+    color: var(--ink-faint);
+    font-size: 0.62rem;
+    font-weight: 700;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+  }
+
+  nav {
+    display: flex;
+    gap: 6px;
+    justify-content: center;
+  }
+
+  .nav-link {
+    padding: 8px 13px;
+    border-radius: 999px;
+    color: var(--ink-soft);
+    font-size: 0.86rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .nav-link:hover,
+  .nav-link.active {
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+  }
+
+  .github-link {
+    display: inline-flex;
+    gap: 6px;
+    align-items: center;
+    justify-self: end;
+    color: var(--ink);
+    font-size: 0.82rem;
+    font-weight: 750;
+    text-decoration: none;
+  }
+
+  @media (max-width: 680px) {
+    .nav-shell {
+      grid-template-columns: 1fr auto;
+    }
+
+    nav {
+      position: fixed;
+      right: 14px;
+      bottom: 14px;
+      left: 14px;
+      z-index: 30;
+      padding: 7px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: rgba(255, 253, 248, 0.96);
+      box-shadow: var(--shadow);
+    }
+
+    .nav-link {
+      flex: 1;
+      text-align: center;
+    }
+  }
+</style>

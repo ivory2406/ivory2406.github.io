@@ -1,0 +1,148 @@
+---
+import LessonCard from "../../components/LessonCard.astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="学习路径"
+  description="零基础入门 AI Infra 的结构化学习路径：从模型推理到服务系统、显存、并行与性能分析。"
+>
+  <section class="path-hero">
+    <div class="shell">
+      <p class="eyebrow">Learning path</p>
+      <h1 class="display">零基础入门<br />AI Infra</h1>
+      <p class="lede">
+        这不是术语词典，而是一条按问题递进的路线：先看模型如何完成一次推理，再理解系统如何把一次推理变成稳定、高效的在线服务。
+      </p>
+    </div>
+  </section>
+
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 01</span>
+      <div>
+        <h2>先建立推理直觉</h2>
+        <p>看清输入、模型组件、中间状态和输出之间的数据流。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/diffusion/"
+        chapter="01 · MODEL INFERENCE"
+        title="Diffusion：一张图看懂文生图推理"
+        description="从 prompt 到图片，拆解 Tokenizer、CLIP、UNet、Scheduler 与 VAE 的完整数据流。"
+        tags={["Stable Diffusion", "UNet", "VAE", "Scheduler"]}
+      />
+    </div>
+  </section>
+
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 02</span>
+      <div>
+        <h2>进入在线服务系统</h2>
+        <p>把延迟、吞吐、显存和网络放进同一张系统图里。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/pd-disaggregation/"
+        chapter="02 · LLM SERVING"
+        title="PD 分离：LLM 为什么要拆成两个阶段"
+        description="理解 Prefill、Decode、KV Cache、TTFT 与 TPOT，并走到生产调度、网络和成本取舍。"
+        tags={["LLM Serving", "KV Cache", "SLO", "RDMA"]}
+        accent="warm"
+      />
+      <LessonCard
+        href="#"
+        chapter="03 · MEMORY"
+        title="显存与 KV Cache"
+        description="理解权重、激活、KV Cache 分别占多少显存，以及上下文长度为什么会改变容量。"
+        tags={["HBM", "PagedAttention", "Context"]}
+        status="planned"
+      />
+    </div>
+  </section>
+
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 03</span>
+      <div>
+        <h2>开始做性能工程</h2>
+        <p>学习 batching、并行、通信、profiling 与容量规划。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="#"
+        chapter="04 · SCHEDULING"
+        title="Continuous Batching"
+        description="为什么请求不需要一起开始、一起结束，以及调度器如何保持 GPU 忙碌。"
+        tags={["Batching", "Scheduler", "Throughput"]}
+        status="planned"
+      />
+      <LessonCard
+        href="#"
+        chapter="05 · DISTRIBUTED"
+        title="TP、PP、DP 与 EP"
+        description="用一组统一的问题理解不同并行方式：拆什么、怎么通信、换来了什么。"
+        tags={["Parallelism", "NCCL", "MoE"]}
+        status="planned"
+      />
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .path-hero {
+    padding: 86px 0 80px;
+    border-bottom: 1px solid var(--line);
+    background: var(--paper-strong);
+  }
+
+  .path-section {
+    padding-top: 92px;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 32px;
+    margin-bottom: 28px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .stage > span {
+    color: var(--accent-dark);
+    font-size: 0.72rem;
+    font-weight: 850;
+    letter-spacing: 0.13em;
+  }
+
+  .stage h2 {
+    margin: 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    font-weight: 500;
+  }
+
+  .stage p {
+    margin: 6px 0 0;
+    color: var(--ink-faint);
+    font-size: 0.86rem;
+  }
+
+  .lesson-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  @media (max-width: 700px) {
+    .stage,
+    .lesson-grid {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

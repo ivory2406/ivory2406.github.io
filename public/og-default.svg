@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#f5f0e6"/>
+  <path d="M0 0h1200v630H0z" fill="none" stroke="#d9d0c1"/>
+  <g stroke="#d9d0c1" opacity=".55">
+    <path d="M0 90h1200M0 180h1200M0 270h1200M0 360h1200M0 450h1200M0 540h1200"/>
+    <path d="M90 0v630M180 0v630M270 0v630M360 0v630M450 0v630M540 0v630M630 0v630M720 0v630M810 0v630M900 0v630M990 0v630M1080 0v630"/>
+  </g>
+  <rect x="80" y="70" width="66" height="66" rx="20" fill="#0f766e"/>
+  <text x="107" y="120" fill="#fffdf8" font-family="Georgia, serif" font-size="52" font-style="italic">i</text>
+  <text x="80" y="245" fill="#18201d" font-family="Georgia, serif" font-size="88">öú@eè</text>
+  <text x="80" y="345" fill="#0f766e" font-family="Georgia, serif" font-size="104" font-style="italic">AI Infra</text>
+  <text x="84" y="430" fill="#4f5a55" font-family="Arial, sans-serif" font-size="32">!‹ × ¡— × X¨ × QÜ</text>
+  <text x="84" y="540" fill="#7a827e" font-family="Arial, sans-serif" font-size="25" letter-spacing="4">IVORY2406 · AI INFRA NOTES</text>
+  <circle cx="1010" cy="190" r="106" fill="none" stroke="#0f766e" stroke-width="2" stroke-dasharray="9 10"/>
+  <circle cx="1010" cy="190" r="58" fill="#18201d"/>
+  <path d="M1010 52v276M872 190h276" stroke="#bb5a2a" stroke-width="3" opacity=".7"/>
+</svg>

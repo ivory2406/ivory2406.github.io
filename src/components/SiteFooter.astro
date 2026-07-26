@@ -1,0 +1,72 @@
+<footer class="site-footer">
+  <div class="shell footer-shell">
+    <div>
+      <p class="footer-title">从第一张架构图开始理解 AI Infra。</p>
+      <p class="footer-note">持续补充推理、训练、分布式系统与性能工程笔记。</p>
+    </div>
+    <div class="footer-links">
+      <a href="/learn/">学习路径</a>
+      <a href="https://github.com/ivory2406" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
+    <p class="copyright">© {new Date().getFullYear()} ivory2406</p>
+  </div>
+</footer>
+
+<style>
+  .site-footer {
+    margin-top: 100px;
+    padding: 42px 0 100px;
+    border-top: 1px solid var(--line);
+    background: var(--paper-muted);
+  }
+
+  .footer-shell {
+    display: grid;
+    grid-template-columns: 1.5fr 1fr auto;
+    gap: 32px;
+    align-items: end;
+  }
+
+  .footer-title {
+    margin: 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.35rem;
+  }
+
+  .footer-note,
+  .copyright {
+    margin: 7px 0 0;
+    color: var(--ink-faint);
+    font-size: 0.8rem;
+  }
+
+  .footer-links {
+    display: flex;
+    gap: 18px;
+    justify-content: center;
+  }
+
+  .footer-links a {
+    font-size: 0.85rem;
+    font-weight: 700;
+  }
+
+  .copyright {
+    justify-self: end;
+  }
+
+  @media (max-width: 760px) {
+    .footer-shell {
+      grid-template-columns: 1fr;
+      align-items: start;
+    }
+
+    .footer-links {
+      justify-content: start;
+    }
+
+    .copyright {
+      justify-self: start;
+    }
+  }
+</style>
