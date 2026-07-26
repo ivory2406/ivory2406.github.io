@@ -1,0 +1,507 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "why-link", text: "为什么 GPU 之间还要专用互联" },
+  { depth: 2, slug: "architecture", text: "PCIe、NVLink 与 NVSwitch 架构" },
+  { depth: 2, slug: "bandwidth", text: "带宽数字应该怎么读" },
+  { depth: 2, slug: "workloads", text: "哪些工作负载最依赖 NVLink" },
+  { depth: 2, slug: "diagnose", text: "如何确认机器真实拓扑" },
+  { depth: 2, slug: "sources", text: "最新资料与论文" },
+];
+---
+
+<ArticleLayout
+  title="NVLink 与 PCIe：GPU 之间的路有多重要"
+  description="从总线、P2P 和 NVSwitch 开始，理解多 GPU 为什么会被通信卡住，以及同样的 GPU 数量为何可能出现数倍性能差距。"
+  chapter="03"
+  readingTime="约 15 分钟"
+  difficulty="零基础"
+  updated="2026-07-26"
+  tags={["NVLink", "NVSwitch", "PCIe", "GPU P2P", "Topology"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>先记住</span>
+    <p>
+      GPU 算得再快，也必须等待数据到达。PCIe 是通用 I/O 总线；NVLink
+      是为 GPU 间高带宽、低延迟访问设计的 scale-up 互联。多 GPU 工作负载的上限，常常先由“路”决定。
+    </p>
+  </div>
+
+  <h2 id="why-link">为什么 GPU 之间还要专用互联</h2>
+
+  <p>
+    单卡推理时，权重和 KV Cache 大多留在本地 HBM。进入多 GPU
+    后，模型或请求状态被拆开，GPU 每经过若干层就需要交换张量。计算单元可能只工作几百微秒，通信一旦慢下来，所有 GPU
+    都会在同步点等待最慢的那条链路。
+  </p>
+
+  <div class="latency-chain">
+    <div><small>COMPUTE</small><strong>GPU 0 完成局部计算</strong></div>
+    <span>→</span>
+    <div class="hot"><small>TRANSFER</small><strong>把激活发给其他 GPU</strong></div>
+    <span>→</span>
+    <div><small>SYNC</small><strong>所有 rank 到齐再继续</strong></div>
+  </div>
+
+  <p>
+    因此，多 GPU 性能不等于“单卡性能 × GPU 数量”。真实加速比还要减去数据移动、同步、拓扑绕路和通信 kernel
+    占用的时间。
+  </p>
+
+  <h2 id="architecture">PCIe、NVLink 与 NVSwitch 架构</h2>
+
+  <h3>PCIe：通用、分层、以主机为中心</h3>
+
+  <div class="topology">
+    <div class="cpu">CPU / Root Complex</div>
+    <div class="pcie-switch">PCIe Switch</div>
+    <div class="gpu-row">
+      <span>GPU 0</span><span>GPU 1</span><span>GPU 2</span><span>GPU 3</span>
+    </div>
+  </div>
+
+  <p>
+    PCI Express 连接 GPU、NIC、SSD 等各种设备，兼容性强。但 GPU
+    之间的路径可能经过同一个 PCIe switch，也可能跨两个 CPU socket、Root Complex 或 UPI/QPI。即使都写着“PCIe
+    Gen5”，实际 P2P 路径也可能完全不同。
+  </p>
+
+  <h3>NVLink：面向 GPU P2P 的高速链路</h3>
+
+  <div class="mesh">
+    <span>GPU 0</span>
+    <span>GPU 1</span>
+    <span>GPU 2</span>
+    <span>GPU 3</span>
+    <i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i>
+  </div>
+
+  <p>
+    NVLink 让 GPU 可以通过专用链路访问对端显存。NCCL、CUDA P2P
+    和通信 kernel 可以优先走这条路径，避开主机内存中转并获得更高带宽。
+  </p>
+
+  <h3>NVSwitch：把点对点链路扩成交换网络</h3>
+
+  <div class="nvswitch">
+    <div class="gpu-column"><span>GPU 0</span><span>GPU 1</span><span>GPU 2</span><span>GPU 3</span></div>
+    <div class="switch-core">NVSwitch<br /><small>non-blocking fabric</small></div>
+    <div class="gpu-column"><span>GPU 4</span><span>GPU 5</span><span>GPU 6</span><span>GPU 7</span></div>
+  </div>
+
+  <p>
+    在 HGX/DGX 等系统中，NVSwitch 把多张 GPU 组织成高带宽域。Blackwell NVL72
+    又把这个 scale-up 域扩到机架级，让大量 AllReduce、AllGather 和 MoE All-to-All
+    不必过早进入较慢的跨节点网络。
+  </p>
+
+  <h2 id="bandwidth">带宽数字应该怎么读</h2>
+
+  <div class="number-grid">
+    <div>
+      <small>H100 SXM · NVLink 4</small>
+      <strong>900 GB/s</strong>
+      <p>厂商标注的每 GPU 双向汇总 NVLink 带宽。</p>
+    </div>
+    <div>
+      <small>PCIe Gen5 x16</small>
+      <strong>128 GB/s</strong>
+      <p>双向汇总理论值；单方向约 64 GB/s，应用有效值更低。</p>
+    </div>
+    <div>
+      <small>Blackwell · NVLink 5</small>
+      <strong>1.8 TB/s</strong>
+      <p>每 GPU 双向汇总，官方称约为 PCIe Gen5 的 14 倍。</p>
+    </div>
+  </div>
+
+  <blockquote>
+    <strong>不要直接拿两个数字相除。</strong>先确认它们是单向还是双向、单 GPU
+    还是整机汇总、理论峰值还是应用有效带宽。通信算法还会引入协议、同步和多跳开销。
+  </blockquote>
+
+  <p>
+    H100 官方规格给出了一个直观量级：SXM 版本 NVLink 为 900 GB/s，PCIe Gen5 为 128
+    GB/s，均为厂商汇总口径。DeepSeek-V3 在 H800 集群上报告的实际设计值则是节点内 NVLink 约 160
+    GB/s、节点间 IB 约 50 GB/s，并据此专门设计了“先跨节点、再经 NVLink 转发”的 MoE 路由。
+  </p>
+
+  <h2 id="workloads">哪些工作负载最依赖 NVLink</h2>
+
+  <div class="workloads">
+    <div>
+      <span>TP</span>
+      <h3>Tensor Parallel</h3>
+      <p>每层都可能做 AllReduce/AllGather。通信频繁，低延迟和高带宽都重要。</p>
+    </div>
+    <div>
+      <span>EP</span>
+      <h3>Expert Parallel</h3>
+      <p>每个 MoE 层要 dispatch 和 combine token，All-to-All 对拓扑最敏感。</p>
+    </div>
+    <div>
+      <span>KV</span>
+      <h3>KV Cache / PD</h3>
+      <p>长上下文会产生大块 KV 搬运，链路带宽直接进入 TTFT 预算。</p>
+    </div>
+    <div>
+      <span>TRAIN</span>
+      <h3>分布式训练</h3>
+      <p>梯度、参数和 optimizer state 的 collective 决定扩展效率。</p>
+    </div>
+  </div>
+
+  <h3>为什么 PCIe 下 EP 特别容易变慢</h3>
+
+  <p>
+    EP 不是偶尔传一次数据。每个 MoE 层通常经历两次动态通信：先把 token activation
+    发到专家所在 GPU，再把专家输出送回原 rank。通信对象、目标和大小都随路由变化，难以像固定大张量那样稳定吃满链路。
+  </p>
+
+  <pre><code>EP communication per MoE layer
+
+tokens on each rank
+    → dispatch All-to-All
+    → remote expert FFN
+    → combine All-to-All
+    → tokens return to original rank</code></pre>
+
+  <p>
+    2025 年的 <em>Speculative MoE</em> 使用两类 8-GPU 服务器做了对照：快互联系统提供 900 GB/s
+    级 GPU 互联；慢系统的 GPU 组内为 PCIe 5.0 switch（约 63 GB/s），跨组还要经过约 20.8 GB/s 的
+    UPI。作者的通信优化在慢系统上取得最高 4.3× 的 SLO goodput 提升。
+  </p>
+
+  <div class="warning">
+    <strong>这不等于“所有 vLLM PCIe EP 都固定慢 4.3×”。</strong>
+    <p>
+      这项结果来自 DeepSpeed-MoE/SGLang 基线，证明慢且异构的互联会把 EP
+      放大为数倍瓶颈。vLLM 的实际幅度还取决于 GPU P2P、是否跨 PCIe switch/CPU、batch、top-k、专家负载和
+      <code>--all2all-backend</code>。但“PCIe-only 尤其无 P2P 时 EP 可能数倍变慢”是合理的工程预警。
+    </p>
+  </div>
+
+  <h2 id="diagnose">如何确认机器真实拓扑</h2>
+
+  <pre><code># 查看 GPU、NIC、CPU/NUMA 之间的拓扑
+nvidia-smi topo -m
+
+# 查看 GPU P2P 能力
+nvidia-smi topo -p2p p
+
+# 观察 NCCL 最终选择了哪条路径
+NCCL_DEBUG=INFO your_command
+
+# 用 nccl-tests 测 collective，而不是只测点对点 memcpy
+./all_reduce_perf -b 8 -e 8G -f 2 -g 8</code></pre>
+
+  <ul>
+    <li><strong>NV#：</strong>通常表示经过 NVLink/NVSwitch；链路数量与代际仍需结合硬件规格。</li>
+    <li><strong>PIX/PXB：</strong>经过单个或多个 PCIe switch。</li>
+    <li><strong>PHB/SYS：</strong>经过 PCIe Host Bridge，甚至跨 NUMA/CPU socket，通常更慢。</li>
+    <li><strong>P2P disabled：</strong>可能退化到 host staging；不要假设“同一台机器”就等于 GPU 直连。</li>
+  </ul>
+
+  <h2 id="sources">最新资料与论文</h2>
+
+  <div class="sources">
+    <a href="https://www.nvidia.com/en-us/data-center/nvlink/" target="_blank" rel="noreferrer">
+      <strong>NVIDIA NVLink 官方架构与代际规格</strong>
+      <span>NVLink 4/5/6 的每 GPU 带宽与 NVLink domain。</span>
+    </a>
+    <a href="https://www.nvidia.com/en-gb/data-center/h100/" target="_blank" rel="noreferrer">
+      <strong>NVIDIA H100 官方规格</strong>
+      <span>H100 SXM/NVL 的 NVLink 与 PCIe Gen5 对照。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noreferrer">
+      <strong>DeepSeek-V3 Technical Report</strong>
+      <span>NVLink + InfiniBand 分层通信与 node-limited routing。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2503.04398" target="_blank" rel="noreferrer">
+      <strong>Speculative MoE（2025）</strong>
+      <span>快互联与 PCIe+UPI 慢互联上的 EP 通信对照。</span>
+    </a>
+    <a href="https://github.com/deepseek-ai/DeepEP" target="_blank" rel="noreferrer">
+      <strong>DeepEP 官方项目</strong>
+      <span>NVLink/RDMA dispatch、combine 与当前硬件要求。</span>
+    </a>
+  </div>
+
+  <div class="next-card">
+    <span>下一篇 · 04</span>
+    <h3>硬件提供了路，NCCL 决定数据怎么走</h3>
+    <a href="/learn/nccl/">继续：NCCL 与 Collective →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .warning,
+  .next-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway > span,
+  .next-card > span {
+    color: var(--accent-dark);
+    font-size: 0.68rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", serif;
+    font-size: 1.24rem;
+  }
+
+  .latency-chain {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    gap: 10px;
+    align-items: center;
+    margin: 26px 0;
+  }
+
+  .latency-chain div {
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+  }
+
+  .latency-chain .hot {
+    border-color: var(--warm);
+    background: var(--warm-soft);
+  }
+
+  .latency-chain small,
+  .number-grid small {
+    display: block;
+    color: var(--ink-faint);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .latency-chain strong {
+    font-size: 0.78rem;
+  }
+
+  .topology,
+  .mesh,
+  .nvswitch {
+    margin: 24px 0;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .topology {
+    display: grid;
+    gap: 14px;
+    justify-items: center;
+  }
+
+  .cpu,
+  .pcie-switch,
+  .switch-core {
+    padding: 10px 18px;
+    border-radius: 8px;
+    color: var(--paper-strong);
+    background: var(--ink);
+    font-size: 0.78rem;
+    font-weight: 800;
+    text-align: center;
+  }
+
+  .pcie-switch {
+    color: var(--ink);
+    background: var(--warm-soft);
+  }
+
+  .gpu-row,
+  .gpu-column {
+    display: flex;
+    gap: 10px;
+  }
+
+  .gpu-row span,
+  .gpu-column span,
+  .mesh span {
+    padding: 9px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+    font-size: 0.7rem;
+    font-weight: 800;
+  }
+
+  .mesh {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 54px 100px;
+  }
+
+  .mesh span {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+  }
+
+  .mesh i {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 68%;
+    height: 1px;
+    background: var(--accent);
+    transform-origin: center;
+  }
+
+  .mesh .l1 { transform: translate(-50%, -50%); }
+  .mesh .l2 { transform: translate(-50%, -50%) rotate(34deg); }
+  .mesh .l3 { transform: translate(-50%, -50%) rotate(-34deg); }
+  .mesh .l4 { transform: translate(-50%, -50%) rotate(90deg); }
+
+  .nvswitch {
+    display: grid;
+    grid-template-columns: 1fr 1.1fr 1fr;
+    gap: 24px;
+    align-items: center;
+  }
+
+  .gpu-column {
+    flex-direction: column;
+  }
+
+  .switch-core {
+    padding: 30px 12px;
+    background: var(--accent-dark);
+  }
+
+  .switch-core small {
+    opacity: 0.65;
+  }
+
+  .number-grid,
+  .workloads {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    margin: 26px 0;
+  }
+
+  .number-grid > div,
+  .workloads > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.76);
+  }
+
+  .number-grid strong {
+    display: block;
+    margin: 8px 0;
+    color: var(--accent-dark);
+    font-family: Georgia, serif;
+    font-size: 1.5rem;
+  }
+
+  .number-grid p,
+  .workloads p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+  }
+
+  .workloads {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .workloads span {
+    color: var(--warm);
+    font-size: 0.68rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .workloads h3 {
+    margin: 6px 0;
+  }
+
+  .warning {
+    margin: 24px 0;
+    border-color: #d49a78;
+    background: var(--warm-soft);
+  }
+
+  .warning p {
+    margin-bottom: 0;
+    font-size: 0.9rem;
+  }
+
+  .sources {
+    display: grid;
+    gap: 10px;
+  }
+
+  .sources a {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+    text-decoration: none;
+  }
+
+  .sources span {
+    margin-top: 3px;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .next-card {
+    margin-top: 48px;
+    background: var(--accent-soft);
+  }
+
+  .next-card h3 {
+    margin: 9px 0;
+  }
+
+  .next-card a {
+    color: var(--accent-dark);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .latency-chain,
+    .number-grid,
+    .workloads,
+    .nvswitch {
+      grid-template-columns: 1fr;
+    }
+
+    .latency-chain > span {
+      text-align: center;
+      transform: rotate(90deg);
+    }
+
+    .gpu-row {
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+  }
+</style>

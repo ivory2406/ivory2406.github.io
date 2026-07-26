@@ -1,0 +1,470 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "what", text: "NCCL 到底是什么" },
+  { depth: 2, slug: "collectives", text: "四个必须认识的 Collective" },
+  { depth: 2, slug: "stack", text: "NCCL 的五层架构" },
+  { depth: 2, slug: "algorithms", text: "Ring、Tree、PAT 与 NVLS" },
+  { depth: 2, slug: "debug", text: "从能运行到跑得对" },
+  { depth: 2, slug: "sources", text: "最新资料与论文" },
+];
+---
+
+<ArticleLayout
+  title="NCCL：多张 GPU 如何一起说话"
+  description="理解 AllReduce、AllGather、ReduceScatter 与 All-to-All，并看清 NCCL 如何从硬件拓扑选择算法、协议和传输路径。"
+  chapter="04"
+  readingTime="约 18 分钟"
+  difficulty="零基础"
+  updated="2026-07-26"
+  tags={["NCCL", "Collective", "AllReduce", "All-to-All", "RDMA"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>一句话</span>
+    <p>
+      NCCL（NVIDIA Collective Communications Library）不是网络硬件，也不是分布式框架；它是让多个 GPU
+      高效完成集体通信的库。
+    </p>
+  </div>
+
+  <h2 id="what">NCCL 到底是什么</h2>
+
+  <p>
+    PyTorch、Megatron、vLLM 等上层系统只需要表达“所有 GPU 求和”或“每张 GPU
+    交换不同数据”。NCCL 读取机器拓扑，并把这个抽象操作映射到 NVLink、PCIe P2P、InfiniBand、RoCE 或
+    TCP。它同时决定采用哪种通信算法和协议。
+  </p>
+
+  <div class="stack">
+    <div><small>APPLICATION</small><strong>vLLM · PyTorch · Megatron</strong></div>
+    <span>collective request</span>
+    <div class="accent"><small>NCCL API</small><strong>AllReduce · AllGather · All-to-All</strong></div>
+    <span>algorithm + protocol</span>
+    <div><small>TRANSPORT</small><strong>NVLink · PCIe · IB/RoCE · TCP</strong></div>
+  </div>
+
+  <p>
+    NCCL 会尽量自动选择快路径，但“自动”不代表“任何拓扑都一样快”。NVLink
+    缺失、GPU P2P 被禁用、NIC 与 GPU 跨 NUMA，都会让相同 API 落到完全不同的数据路径。
+  </p>
+
+  <h2 id="collectives">四个必须认识的 Collective</h2>
+
+  <div class="collective-grid">
+    <article>
+      <span>01</span>
+      <h3>AllReduce</h3>
+      <div class="mini-flow"><code>A</code><code>B</code><b>Σ</b><code>A+B</code><code>A+B</code></div>
+      <p>先聚合，再把相同结果交给所有 rank。训练梯度同步和 TP 层间聚合最常见。</p>
+    </article>
+    <article>
+      <span>02</span>
+      <h3>AllGather</h3>
+      <div class="mini-flow"><code>A</code><code>B</code><b>↗</b><code>AB</code><code>AB</code></div>
+      <p>把每个 rank 的分片拼起来，并让所有 rank 都拿到完整结果。</p>
+    </article>
+    <article>
+      <span>03</span>
+      <h3>ReduceScatter</h3>
+      <div class="mini-flow"><code>AB</code><code>CD</code><b>Σ↘</b><code>x₀</code><code>x₁</code></div>
+      <p>先聚合，再把结果切成不同分片。它后接 AllGather 等价于一次 AllReduce。</p>
+    </article>
+    <article>
+      <span>04</span>
+      <h3>All-to-All</h3>
+      <div class="mini-flow cross"><code>A₀A₁</code><code>B₀B₁</code><b>⇄</b><code>A₀B₀</code><code>A₁B₁</code></div>
+      <p>每个 rank 给每个其他 rank 发送不同数据。MoE 的 token dispatch/combine 依赖它。</p>
+    </article>
+  </div>
+
+  <div class="mapping">
+    <div><strong>TP</strong><span>AllReduce / AllGather</span><small>每层频繁同步局部张量</small></div>
+    <div><strong>DP 训练</strong><span>AllReduce / ReduceScatter</span><small>同步梯度或参数分片</small></div>
+    <div><strong>EP</strong><span>All-to-All</span><small>token 在专家所在 rank 间动态交换</small></div>
+  </div>
+
+  <h2 id="stack">NCCL 的五层架构</h2>
+
+  <ol class="layers">
+    <li>
+      <span>1</span>
+      <div><strong>Communicator</strong><p>定义参与通信的 rank 集合，以及 rank 到 GPU 的映射。</p></div>
+    </li>
+    <li>
+      <span>2</span>
+      <div><strong>Collective</strong><p>描述数据最终应该在哪里，例如 AllReduce 或 All-to-All。</p></div>
+    </li>
+    <li>
+      <span>3</span>
+      <div><strong>Algorithm</strong><p>决定 rank 之间按什么结构通信，例如 Ring、Tree、PAT、NVLS。</p></div>
+    </li>
+    <li>
+      <span>4</span>
+      <div><strong>Protocol</strong><p>决定消息怎么分块与流水，例如 Simple、LL、LL128。</p></div>
+    </li>
+    <li>
+      <span>5</span>
+      <div><strong>Transport</strong><p>真正承载字节的 NVLink、PCIe P2P、共享内存、IB/RoCE 或 socket。</p></div>
+    </li>
+  </ol>
+
+  <blockquote>
+    同一个 <code>ncclAllReduce()</code>，可能在 8×H100 NVSwitch
+    上走 NVLS，也可能在两张消费卡上走 PCIe P2P，甚至退化到 CPU 共享内存中转。API 一样，成本完全不同。
+  </blockquote>
+
+  <h2 id="algorithms">Ring、Tree、PAT 与 NVLS</h2>
+
+  <div class="algo-grid">
+    <article>
+      <span>RING</span>
+      <h3>大消息吃带宽</h3>
+      <p>把数据切块后沿环流水传输，带宽利用率高；但通信步数随 rank 数线性增长，小消息或超大规模时延迟变重。</p>
+    </article>
+    <article>
+      <span>TREE</span>
+      <h3>小消息降延迟</h3>
+      <p>通过树形聚合把步数降到对数级，常用于对延迟更敏感的 AllReduce。</p>
+    </article>
+    <article>
+      <span>PAT</span>
+      <h3>AllGather / RS 扩展</h3>
+      <p>Parallel Aggregated Trees 基于 Bruck 思路，改善大规模、小中消息下 Ring 的线性延迟。</p>
+    </article>
+    <article>
+      <span>NVLS</span>
+      <h3>利用交换机归约</h3>
+      <p>在支持的 NVLink Switch 系统上使用硬件 multicast/reduction，减少 GPU 反复搬运。</p>
+    </article>
+  </div>
+
+  <p>
+    2025 年的 <em>Demystifying NCCL</em> 对实现与实测做了系统拆解：Ring
+    更擅长大消息，Tree 更适合小消息；协议层上 Simple 偏带宽、LL 偏低延迟，LL128
+    在 NVLink 场景中保持较稳定表现。2025 年 PAT 论文进一步解释了为什么 AllGather/ReduceScatter
+    需要对数级延迟算法。
+  </p>
+
+  <div class="formula">
+    <span>简化性能模型</span>
+    <code>T ≈ steps × link latency + transferred bytes ÷ effective bandwidth</code>
+    <p>小消息更怕前半项，大消息更怕后半项；拓扑、算法和协议就是在平衡这两部分。</p>
+  </div>
+
+  <h2 id="debug">从能运行到跑得对</h2>
+
+  <pre><code># 1. 先看硬件拓扑，而不是先改 NCCL 参数
+nvidia-smi topo -m
+
+# 2. 打印 NCCL 拓扑、网络和算法选择
+NCCL_DEBUG=INFO NCCL_DEBUG_SUBSYS=INIT,GRAPH,NET your_command
+
+# 3. 用 nccl-tests 分别测量关键 collective
+./all_reduce_perf -b 8 -e 8G -f 2 -g 8
+./all_gather_perf -b 8 -e 8G -f 2 -g 8
+
+# 4. 再对照真实框架 profile
+nsys profile --trace=cuda,nvtx your_command</code></pre>
+
+  <div class="debug-grid">
+    <div>
+      <strong>症状：带宽远低于标称值</strong>
+      <p>检查链路是否跨 NUMA、是否启用 GPU P2P、消息大小是否足以进入带宽区间。</p>
+    </div>
+    <div>
+      <strong>症状：偶发 hang</strong>
+      <p>确认所有 rank 以一致顺序调用 collective，并排查某个 rank 提前 OOM/退出。</p>
+    </div>
+    <div>
+      <strong>症状：GPU 忙但模型不快</strong>
+      <p>通信 kernel 也占 SM；用时间线区分“在算模型”与“在搬数据”。</p>
+    </div>
+    <div>
+      <strong>症状：强制算法反而更慢</strong>
+      <p>NCCL 选择依赖拓扑和消息大小。环境变量适合诊断，不应未经基准测试就固化。</p>
+    </div>
+  </div>
+
+  <h3>NCCL 2.27+ 的新方向</h3>
+
+  <p>
+    NCCL 2.27 引入对称内存、更多 NVLink/IB SHARP 能力和 Direct NIC 支持；2.28.7
+    起提供 GPU-Initiated Networking 基线。目标都是减少 host 参与、降低小消息延迟，并让通信更容易和计算融合。但新特性有明确的
+    GPU、网络与版本前提，不能把“升级 NCCL”当作替代拓扑检查的万能解法。
+  </p>
+
+  <h2 id="sources">最新资料与论文</h2>
+
+  <div class="sources">
+    <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/overview.html" target="_blank" rel="noreferrer">
+      <strong>NCCL 2.30.7 官方概览</strong>
+      <span>当前 API、能力边界与官方术语。</span>
+    </a>
+    <a href="https://docs.nvidia.com/deeplearning/nccl/user-guide/docs/usage/collectives.html" target="_blank" rel="noreferrer">
+      <strong>NCCL Collective Operations</strong>
+      <span>AllReduce、AllGather、ReduceScatter、All-to-All 的精确定义。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2507.04786" target="_blank" rel="noreferrer">
+      <strong>Demystifying NCCL（2025）</strong>
+      <span>算法、协议、传输层实现与性能实验。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2506.20252" target="_blank" rel="noreferrer">
+      <strong>PAT（2025）</strong>
+      <span>面向 AllGather/ReduceScatter 的对数级扩展算法。</span>
+    </a>
+    <a href="https://developer.nvidia.com/blog/enabling-fast-inference-and-resilient-training-with-nccl-2-27/" target="_blank" rel="noreferrer">
+      <strong>NCCL 2.27 技术说明</strong>
+      <span>对称内存、SHARP、Direct NIC 与最新推理优化。</span>
+    </a>
+  </div>
+
+  <div class="next-card">
+    <span>下一篇 · 05</span>
+    <h3>有了互联和通信库，模型应该怎么拆？</h3>
+    <a href="/learn/parallelism/">继续：TP / DP / EP →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .formula,
+  .next-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway > span,
+  .formula > span,
+  .next-card > span {
+    color: var(--accent-dark);
+    font-size: 0.68rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", serif;
+    font-size: 1.22rem;
+  }
+
+  .stack {
+    display: grid;
+    gap: 8px;
+    margin: 26px 0;
+    text-align: center;
+  }
+
+  .stack div {
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+  }
+
+  .stack .accent {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .stack small {
+    display: block;
+    color: var(--ink-faint);
+    font-size: 0.62rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .stack > span {
+    color: var(--ink-faint);
+    font-size: 0.66rem;
+  }
+
+  .collective-grid,
+  .algo-grid,
+  .debug-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 26px 0;
+  }
+
+  .collective-grid article,
+  .algo-grid article,
+  .debug-grid div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.76);
+  }
+
+  .collective-grid article > span,
+  .algo-grid article > span {
+    color: var(--warm);
+    font-size: 0.64rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .collective-grid h3,
+  .algo-grid h3 {
+    margin: 5px 0 12px;
+  }
+
+  .collective-grid p,
+  .algo-grid p,
+  .debug-grid p {
+    margin-bottom: 0;
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+  }
+
+  .mini-flow {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 5px;
+    align-items: center;
+  }
+
+  .mini-flow code {
+    padding: 6px 3px;
+    border-radius: 6px;
+    background: var(--accent-soft);
+    font-size: 0.68rem;
+    text-align: center;
+  }
+
+  .mini-flow b {
+    color: var(--warm);
+    text-align: center;
+  }
+
+  .mapping {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+  }
+
+  .mapping > div {
+    display: flex;
+    flex-direction: column;
+    padding: 14px;
+    border-top: 3px solid var(--accent);
+    background: var(--paper-strong);
+  }
+
+  .mapping span {
+    margin: 4px 0;
+    font-size: 0.78rem;
+    font-weight: 750;
+  }
+
+  .mapping small {
+    color: var(--ink-faint);
+  }
+
+  .layers {
+    display: grid;
+    gap: 8px;
+    padding: 0;
+    list-style: none;
+  }
+
+  .layers li {
+    display: grid;
+    grid-template-columns: 38px 1fr;
+    gap: 12px;
+    align-items: center;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+  }
+
+  .layers li > span {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--paper-strong);
+    background: var(--accent-dark);
+    font-size: 0.68rem;
+    font-weight: 850;
+  }
+
+  .layers p {
+    margin: 2px 0 0;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .formula {
+    margin: 26px 0;
+    background: var(--accent-soft);
+  }
+
+  .formula code {
+    display: block;
+    margin: 10px 0;
+    color: var(--accent-dark);
+    font-size: 0.92rem;
+    font-weight: 750;
+  }
+
+  .formula p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+  }
+
+  .sources {
+    display: grid;
+    gap: 10px;
+  }
+
+  .sources a {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+    text-decoration: none;
+  }
+
+  .sources span {
+    margin-top: 3px;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .next-card {
+    margin-top: 48px;
+    background: var(--accent-soft);
+  }
+
+  .next-card h3 {
+    margin: 9px 0;
+  }
+
+  .next-card a {
+    color: var(--accent-dark);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .collective-grid,
+    .algo-grid,
+    .debug-grid,
+    .mapping {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>

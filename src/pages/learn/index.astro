@@ -53,14 +53,6 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         tags={["LLM Serving", "KV Cache", "SLO", "RDMA"]}
         accent="warm"
       />
-      <LessonCard
-        href="#"
-        chapter="03 · MEMORY"
-        title="显存与 KV Cache"
-        description="理解权重、激活、KV Cache 分别占多少显存，以及上下文长度为什么会改变容量。"
-        tags={["HBM", "PagedAttention", "Context"]}
-        status="planned"
-      />
     </div>
   </section>
 
@@ -68,25 +60,59 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
     <div class="stage">
       <span>STAGE 03</span>
       <div>
-        <h2>开始做性能工程</h2>
-        <p>学习 batching、并行、通信、profiling 与容量规划。</p>
+        <h2>从互联走到并行</h2>
+        <p>先看 GPU 之间的物理路径，再理解通信库和模型并行如何映射到硬件。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/nvlink-pcie/"
+        chapter="03 · GPU INTERCONNECT"
+        title="NVLink 与 PCIe：GPU 之间的路有多重要"
+        description="理解 P2P、NVSwitch 与真实拓扑，并看清为什么慢互联会让多 GPU 性能掉到数倍。"
+        tags={["NVLink", "NVSwitch", "PCIe", "Topology"]}
+      />
+      <LessonCard
+        href="/learn/nccl/"
+        chapter="04 · COMMUNICATION"
+        title="NCCL：多张 GPU 如何一起说话"
+        description="从 AllReduce、AllGather 到 All-to-All，理解 NCCL 的算法、协议与传输路径。"
+        tags={["NCCL", "Collective", "RDMA", "All-to-All"]}
+        accent="warm"
+      />
+      <LessonCard
+        href="/learn/parallelism/"
+        chapter="05 · DISTRIBUTED"
+        title="TP / DP / EP：模型到底拆什么"
+        description="统一理解 Tensor、Data 与 Expert Parallelism，并分析 vLLM 在 PCIe 下的 EP 瓶颈。"
+        tags={["TP", "DP", "EP", "MoE", "vLLM"]}
+      />
+    </div>
+  </section>
+
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 04</span>
+      <div>
+        <h2>继续做性能工程</h2>
+        <p>把显存、batching、profiling 与容量规划补进同一套性能模型。</p>
       </div>
     </div>
     <div class="lesson-grid">
       <LessonCard
         href="#"
-        chapter="04 · SCHEDULING"
-        title="Continuous Batching"
-        description="为什么请求不需要一起开始、一起结束，以及调度器如何保持 GPU 忙碌。"
-        tags={["Batching", "Scheduler", "Throughput"]}
+        chapter="06 · MEMORY"
+        title="显存与 KV Cache"
+        description="理解权重、激活、KV Cache 分别占多少显存，以及上下文长度为什么会改变容量。"
+        tags={["HBM", "PagedAttention", "Context"]}
         status="planned"
       />
       <LessonCard
         href="#"
-        chapter="05 · DISTRIBUTED"
-        title="TP、PP、DP 与 EP"
-        description="用一组统一的问题理解不同并行方式：拆什么、怎么通信、换来了什么。"
-        tags={["Parallelism", "NCCL", "MoE"]}
+        chapter="07 · SCHEDULING"
+        title="Continuous Batching"
+        description="为什么请求不需要一起开始、一起结束，以及调度器如何保持 GPU 忙碌。"
+        tags={["Batching", "Scheduler", "Throughput"]}
         status="planned"
       />
     </div>

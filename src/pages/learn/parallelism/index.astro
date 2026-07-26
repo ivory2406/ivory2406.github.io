@@ -1,0 +1,653 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "one-question", text: "先问：到底拆什么" },
+  { depth: 2, slug: "tp", text: "TP：拆一层里的矩阵" },
+  { depth: 2, slug: "dp", text: "DP：复制模型，拆请求" },
+  { depth: 2, slug: "ep", text: "EP：拆 MoE 专家" },
+  { depth: 2, slug: "vllm", text: "vLLM 中如何组合" },
+  { depth: 2, slug: "pcie", text: "PCIe 下 EP 为什么可能慢数倍" },
+  { depth: 2, slug: "decision", text: "怎么选：一棵决策树" },
+  { depth: 2, slug: "sources", text: "最新资料与论文" },
+];
+---
+
+<ArticleLayout
+  title="TP / DP / EP：模型到底拆什么"
+  description="用同一组问题理解 Tensor、Data 与 Expert Parallelism，并看清 vLLM 中内存、通信、延迟和吞吐的真实取舍。"
+  chapter="05"
+  readingTime="约 22 分钟"
+  difficulty="入门"
+  updated="2026-07-26"
+  tags={["Tensor Parallel", "Data Parallel", "Expert Parallel", "MoE", "vLLM"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>统一视角</span>
+    <p>
+      并行策略不是背缩写。只要回答四个问题：<strong>拆什么、复制什么、每层传什么、谁必须等待谁</strong>，就能预测它对显存、通信和延迟的影响。
+    </p>
+  </div>
+
+  <h2 id="one-question">先问：到底拆什么</h2>
+
+  <div class="overview">
+    <article>
+      <span>TP</span>
+      <h3>拆 tensor / 矩阵</h3>
+      <p>一层由多张 GPU 共同算，每个请求同时经过所有 TP rank。</p>
+      <small>常见通信：AllReduce / AllGather</small>
+    </article>
+    <article>
+      <span>DP</span>
+      <h3>拆 batch / 请求</h3>
+      <p>每个副本独立处理不同请求，模型权重通常完整复制。</p>
+      <small>推理通信：副本间通常无逐层同步</small>
+    </article>
+    <article>
+      <span>EP</span>
+      <h3>拆 expert</h3>
+      <p>MoE 专家分布到不同 GPU，token 被动态路由到专家所在地。</p>
+      <small>常见通信：All-to-All × 2 / MoE layer</small>
+    </article>
+  </div>
+
+  <h2 id="tp">TP：拆一层里的矩阵</h2>
+
+  <div class="diagram tp-diagram">
+    <div class="input">同一批 token</div>
+    <div class="split">split</div>
+    <div class="ranks">
+      <div><small>GPU 0</small><strong>W₀ × X</strong></div>
+      <div><small>GPU 1</small><strong>W₁ × X</strong></div>
+      <div><small>GPU 2</small><strong>W₂ × X</strong></div>
+      <div><small>GPU 3</small><strong>W₃ × X</strong></div>
+    </div>
+    <div class="collective">AllReduce / AllGather</div>
+    <div class="output">完整层输出</div>
+  </div>
+
+  <p>
+    Tensor Parallelism 把 attention/MLP 的大矩阵按行或列切开。每张 GPU
+    保存一部分权重并计算局部结果，再通过 collective 拼成下一步需要的张量。模型更容易装入显存，但通信进入几乎每一层的关键路径。
+  </p>
+
+  <div class="tradeoffs">
+    <div><strong>得到</strong><p>每卡权重减少；单请求可用多卡算力；KV Cache 可按实现分片。</p></div>
+    <div><strong>付出</strong><p>高频同步；TP rank 中最慢者决定步速；跨慢网络通常扩展很差。</p></div>
+    <div><strong>适合</strong><p>单卡装不下的 dense/MoE 模型，且 GPU 位于高速互联域内。</p></div>
+  </div>
+
+  <h2 id="dp">DP：复制模型，拆请求</h2>
+
+  <div class="diagram dp-diagram">
+    <div class="request-row"><span>请求 A</span><span>请求 B</span><span>请求 C</span><span>请求 D</span></div>
+    <div class="split">load balance</div>
+    <div class="ranks">
+      <div><small>GPU 0</small><strong>完整模型</strong><em>A</em></div>
+      <div><small>GPU 1</small><strong>完整模型</strong><em>B</em></div>
+      <div><small>GPU 2</small><strong>完整模型</strong><em>C</em></div>
+      <div><small>GPU 3</small><strong>完整模型</strong><em>D</em></div>
+    </div>
+  </div>
+
+  <p>
+    推理 Data Parallelism 通常把完整模型复制成多个副本，再按请求分流。它最容易获得吞吐扩展，因为副本可以独立前进；代价是每张
+    GPU 都要保存完整权重，且每个副本只能使用自己的 HBM 容量。
+  </p>
+
+  <blockquote>
+    训练 DP 需要同步梯度；推理 DP 通常不需要逐层 AllReduce。不要把训练经验直接套到在线推理。
+  </blockquote>
+
+  <h3>vLLM 的 DP Attention 不是普通“完整模型副本”</h3>
+
+  <p>
+    在 DeepSeek 等 MLA/MoE 模型中，vLLM 可以让 attention
+    按 DP rank 独立处理请求和 KV Cache，同时把专家层跨这些 rank 做 TP 或 EP。此时 rank
+    并非完全独立：只要任一 rank 仍有请求，专家层就要对齐 forward step，空闲 rank 可能执行 dummy forward。
+  </p>
+
+  <h2 id="ep">EP：拆 MoE 专家</h2>
+
+  <div class="diagram ep-diagram">
+    <div class="tokens"><span>t₀→E3</span><span>t₁→E0</span><span>t₂→E2</span><span>t₃→E3</span></div>
+    <div class="dispatch">① dispatch All-to-All</div>
+    <div class="experts">
+      <div><small>GPU 0</small><strong>E0 · E1</strong></div>
+      <div><small>GPU 1</small><strong>E2 · E3</strong></div>
+    </div>
+    <div class="dispatch combine">② combine All-to-All</div>
+    <div class="tokens"><span>t₀′</span><span>t₁′</span><span>t₂′</span><span>t₃′</span></div>
+  </div>
+
+  <p>
+    Expert Parallelism 只适用于 MoE。专家权重固定放在不同 rank，router 为每个 token 选择 top-k
+    专家。token activation 先被 dispatch 到目标 GPU，专家 FFN 完成后再 combine 回原来的 rank。
+  </p>
+
+  <div class="tradeoffs">
+    <div><strong>得到</strong><p>专家权重不再在所有 rank 复制；更大的 MoE 能装入集群；专家计算局部化。</p></div>
+    <div><strong>付出</strong><p>每个 MoE 层两次动态通信；热门专家造成负载倾斜；所有 rank 存在同步关系。</p></div>
+    <div><strong>适合</strong><p>专家参数占大头、互联足够快、并发能形成有效 expert batch 的 MoE 服务。</p></div>
+  </div>
+
+  <h2 id="vllm">vLLM 中如何组合</h2>
+
+  <pre><code># 单节点 8 GPU：Tensor Parallel
+vllm serve MODEL \
+  --tensor-parallel-size 8
+
+# 8 个 DP rank + Expert Parallel
+vllm serve MOE_MODEL \
+  --tensor-parallel-size 1 \
+  --data-parallel-size 8 \
+  --enable-expert-parallel \
+  --all2all-backend allgather_reducescatter
+
+# 多节点、偏 prefill：按硬件要求选择 DeepEP
+vllm serve MOE_MODEL \
+  --data-parallel-size 16 \
+  --enable-expert-parallel \
+  --all2all-backend deepep_high_throughput</code></pre>
+
+  <p>
+    当前 vLLM 中，开启 EP 后专家层按 <code>TP × DP</code> 的规模分片；attention
+    是否 TP 切分取决于 TP size。EP 常与 DP Attention 结合，但它不是“加一个 flag 就一定更快”。
+  </p>
+
+  <div class="backend-grid">
+    <div>
+      <code>allgather_reducescatter</code>
+      <strong>通用基线</strong>
+      <p>兼容面广，用 AllGather/ReduceScatter 实现数据交换；先拿它建立正确性与性能基线。</p>
+    </div>
+    <div>
+      <code>deepep_high_throughput</code>
+      <strong>Prefill / 高吞吐</strong>
+      <p>面向大批量与多节点的 dispatch/combine；依赖匹配的 NVLink/RDMA 环境。</p>
+    </div>
+    <div>
+      <code>deepep_low_latency</code>
+      <strong>Decode / 低延迟</strong>
+      <p>面向小批量 decode；不要假设它在 prefill-decode 混合负载中仍最优。</p>
+    </div>
+    <div>
+      <code>flashinfer_nvlink_*</code>
+      <strong>多节点 NVLink 域</strong>
+      <p>为 MNNVL 等系统设计的一侧/两侧 All-to-All 路径。</p>
+    </div>
+  </div>
+
+  <p>
+    vLLM 官方文档还建议用 Dual Batch Overlap 把一批 token 的通信和另一批的计算重叠，并用 EPLB
+    处理专家热度倾斜。它们只能隐藏或重分配成本，不能让物理链路带宽凭空增加。
+  </p>
+
+  <h2 id="pcie">PCIe 下 EP 为什么可能慢数倍</h2>
+
+  <div class="equation">
+    <span>每层简化模型</span>
+    <code>T<sub>EP</sub> ≈ T<sub>dispatch</sub> + T<sub>expert</sub> + T<sub>combine</sub> + T<sub>imbalance</sub></code>
+    <code>T<sub>comm</sub> ≈ message bytes ÷ effective bandwidth + hops × latency</code>
+  </div>
+
+  <p>
+    PCIe-only 并不是单一拓扑。GPU 可能共享一个 switch，也可能跨两个 switch、CPU socket 和 UPI；还可能完全没有 GPU
+    P2P，只能经 host memory 中转。EP 的 dispatch/combine 每层都重复这些路径，因此小差距会沿层数累计。
+  </p>
+
+  <div class="evidence">
+    <div>
+      <span>最新论文证据</span>
+      <strong>慢互联上的优化收益最高 4.3×</strong>
+      <p>
+        <em>Speculative MoE</em>（2025）在 PCIe 5.0 + UPI 的 8-GPU
+        系统上，相对 DeepSpeed-MoE 基线报告 1.89×、2.35×、4.3× 的 SLO goodput
+        提升。它说明原始 EP 通信在慢异构拓扑上足以造成数倍损失。
+      </p>
+    </div>
+    <div>
+      <span>即使有 NVLink</span>
+      <strong>通信仍可能占 47% 左右</strong>
+      <p>
+        COMET（MLSys 2025）报告常见模型与框架中，MoE 层通信可占整个模型执行的 47%；其细粒度重叠实现取得平均
+        1.71× 端到端加速。
+      </p>
+    </div>
+  </div>
+
+  <div class="warning">
+    <strong>对 vLLM 应该怎样表述？</strong>
+    <p>
+      “PCIe 下 vLLM EP 可能出现数倍延迟/吞吐退化”是合理警告，尤其是无 P2P 或跨 UPI
+      时；但不能写成固定倍率。上述 4.3× 是论文在特定 DeepSpeed-MoE/SGLang、模型、SLO 和拓扑下的作者结果，不是通用
+      vLLM benchmark。上线前必须在目标机器上对照 EP on/off、backend 与并行组合。
+    </p>
+  </div>
+
+  <h3>最低成本的验证矩阵</h3>
+
+  <div class="matrix">
+    <div class="header">变量</div><div class="header">至少比较</div><div class="header">观察指标</div>
+    <div>并行策略</div><div>TP；DP+TP；DP+EP</div><div>TTFT、TPOT、output tok/s</div>
+    <div>EP backend</div><div>通用基线；DeepEP/FlashInfer（若支持）</div><div>All-to-All 时间、失败/回退</div>
+    <div>拓扑范围</div><div>同 switch；跨 switch；跨节点</div><div>有效带宽、P95/P99</div>
+    <div>负载</div><div>prefill-heavy；decode-heavy；混合</div><div>SM 利用率、expert imbalance</div>
+  </div>
+
+  <h2 id="decision">怎么选：一棵决策树</h2>
+
+  <div class="decision-tree">
+    <div class="question">模型 + 目标 KV Cache 能否装进单卡？</div>
+    <div class="branches">
+      <div>
+        <span>YES</span>
+        <strong>先做 DP</strong>
+        <p>最少同步、最容易横向扩吞吐。</p>
+      </div>
+      <div>
+        <span>NO</span>
+        <strong>进入模型分片</strong>
+        <p>单节点优先测 TP；跨节点考虑 TP×PP。</p>
+      </div>
+    </div>
+    <div class="question">它是 MoE，且专家权重/吞吐成为主要问题吗？</div>
+    <div class="branches">
+      <div>
+        <span>NO</span>
+        <strong>保持 TP / PP / DP</strong>
+        <p>Dense 模型没有 EP 的专家可拆。</p>
+      </div>
+      <div>
+        <span>YES</span>
+        <strong>再评估 EP</strong>
+        <p>先确认 NVLink/RDMA、P2P 与 All-to-All backend。</p>
+      </div>
+    </div>
+  </div>
+
+  <p>
+    2026 年的 DWDP 预印本展示了另一条前沿路线：在 GB200 NVL72
+    上保持 rank 数据并行，让 token 不动、按需异步拉取远端专家权重，从关键路径移除 collective
+    同步。作者在特定 DeepSeek-R1 服务区间报告 8.8% output TPS/GPU 提升。这说明“移动 token
+    还是移动权重”本身也正在成为新的架构选择，但它依赖 NVL72 级别的高速远端显存访问，并不是 PCIe 工作站的直接解法。
+  </p>
+
+  <h2 id="sources">最新资料与论文</h2>
+
+  <div class="sources">
+    <a href="https://docs.vllm.ai/en/stable/serving/parallelism_scaling/" target="_blank" rel="noreferrer">
+      <strong>vLLM Parallelism and Scaling</strong>
+      <span>TP、PP、多节点与 MoE 分布式服务的官方入口。</span>
+    </a>
+    <a href="https://docs.vllm.ai/en/stable/serving/expert_parallel_deployment/" target="_blank" rel="noreferrer">
+      <strong>vLLM Expert Parallel Deployment</strong>
+      <span>EP size、all-to-all backend、EPLB、DBO 与 benchmark 方法。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2412.19437" target="_blank" rel="noreferrer">
+      <strong>DeepSeek-V3 Technical Report</strong>
+      <span>MoE 路由、NVLink/IB 分层通信与计算通信重叠。</span>
+    </a>
+    <a href="https://proceedings.mlsys.org/paper_files/paper/2025/file/e27ea0cd50b798ff8942caf9203f0992-Paper-Conference.pdf" target="_blank" rel="noreferrer">
+      <strong>COMET · MLSys 2025</strong>
+      <span>细粒度 MoE 计算通信重叠与生产规模结果。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2503.04398" target="_blank" rel="noreferrer">
+      <strong>Speculative MoE（2025）</strong>
+      <span>快/慢互联对照与 PCIe+UPI 上的通信优化收益。</span>
+    </a>
+    <a href="https://arxiv.org/abs/2604.01621" target="_blank" rel="noreferrer">
+      <strong>DWDP（2026 预印本）</strong>
+      <span>在 NVL72 上移动专家权重而非 token，移除 collective 同步。</span>
+    </a>
+    <a href="https://github.com/deepseek-ai/DeepEP" target="_blank" rel="noreferrer">
+      <strong>DeepEP 官方实现</strong>
+      <span>高吞吐/低延迟 EP kernel、NVLink/RDMA 前提和最新 benchmark。</span>
+    </a>
+  </div>
+
+  <div class="finish-card">
+    <span>完成这一组</span>
+    <h3>硬件拓扑 → 通信原语 → 并行策略</h3>
+    <p>下一步不是继续背缩写，而是在目标机器上画拓扑、跑 collective microbenchmark，再测真实模型。</p>
+    <a href="/learn/">返回学习路径 →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .warning,
+  .finish-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway > span,
+  .finish-card > span {
+    color: var(--accent-dark);
+    font-size: 0.68rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", serif;
+    font-size: 1.2rem;
+  }
+
+  .overview,
+  .tradeoffs,
+  .backend-grid,
+  .evidence {
+    display: grid;
+    gap: 14px;
+    margin: 26px 0;
+  }
+
+  .overview,
+  .tradeoffs {
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .overview article,
+  .tradeoffs > div,
+  .backend-grid > div,
+  .evidence > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(255, 253, 248, 0.76);
+  }
+
+  .overview article > span,
+  .evidence span {
+    color: var(--warm);
+    font-size: 0.66rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .overview h3 {
+    margin: 6px 0;
+  }
+
+  .overview p,
+  .overview small,
+  .tradeoffs p,
+  .backend-grid p,
+  .evidence p {
+    color: var(--ink-soft);
+    font-size: 0.8rem;
+  }
+
+  .overview small {
+    display: block;
+    margin-top: 10px;
+    font-weight: 750;
+  }
+
+  .diagram {
+    display: grid;
+    gap: 10px;
+    margin: 26px 0;
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+    text-align: center;
+  }
+
+  .input,
+  .output,
+  .collective,
+  .dispatch,
+  .request-row span,
+  .tokens span {
+    padding: 9px 12px;
+    border-radius: 8px;
+    font-size: 0.72rem;
+    font-weight: 800;
+  }
+
+  .input,
+  .output,
+  .request-row span,
+  .tokens span {
+    color: var(--accent-dark);
+    background: var(--accent-soft);
+  }
+
+  .split {
+    color: var(--ink-faint);
+    font-size: 0.65rem;
+  }
+
+  .ranks,
+  .experts,
+  .request-row,
+  .tokens {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+  }
+
+  .ranks > div,
+  .experts > div {
+    display: flex;
+    flex-direction: column;
+    padding: 13px 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+  }
+
+  .ranks small,
+  .experts small {
+    color: var(--ink-faint);
+    font-size: 0.58rem;
+  }
+
+  .ranks em {
+    margin-top: 5px;
+    color: var(--warm);
+    font-style: normal;
+  }
+
+  .collective,
+  .dispatch {
+    color: var(--paper-strong);
+    background: var(--accent-dark);
+  }
+
+  .ep-diagram .experts {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .ep-diagram .dispatch {
+    background: var(--warm);
+  }
+
+  .backend-grid,
+  .evidence {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .backend-grid code {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--accent-dark);
+    font-size: 0.72rem;
+  }
+
+  .backend-grid strong,
+  .evidence strong {
+    display: block;
+  }
+
+  .equation {
+    margin: 26px 0;
+    padding: 20px;
+    border-radius: 12px;
+    background: var(--ink);
+  }
+
+  .equation span {
+    display: block;
+    margin-bottom: 10px;
+    color: #b8c9c4;
+    font-size: 0.65rem;
+    font-weight: 850;
+    letter-spacing: 0.1em;
+  }
+
+  .equation code {
+    display: block;
+    padding: 4px 0;
+    color: #f6f0e4;
+    background: transparent;
+    font-size: 0.84rem;
+  }
+
+  .warning {
+    margin: 26px 0;
+    border-color: #d49a78;
+    background: var(--warm-soft);
+  }
+
+  .warning p {
+    margin-bottom: 0;
+    font-size: 0.88rem;
+  }
+
+  .matrix {
+    display: grid;
+    grid-template-columns: 0.8fr 1.3fr 1fr;
+    overflow: hidden;
+    margin: 24px 0;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+  }
+
+  .matrix > div {
+    padding: 11px;
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    font-size: 0.75rem;
+  }
+
+  .matrix .header {
+    color: var(--paper-strong);
+    background: var(--accent-dark);
+    font-weight: 800;
+  }
+
+  .decision-tree {
+    display: grid;
+    gap: 10px;
+  }
+
+  .question {
+    padding: 14px;
+    border-radius: 10px;
+    color: var(--paper-strong);
+    background: var(--ink);
+    font-weight: 750;
+    text-align: center;
+  }
+
+  .branches {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .branches > div {
+    padding: 15px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+  }
+
+  .branches span {
+    display: block;
+    color: var(--warm);
+    font-size: 0.62rem;
+    font-weight: 850;
+  }
+
+  .branches p {
+    margin: 4px 0 0;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .sources {
+    display: grid;
+    gap: 10px;
+  }
+
+  .sources a {
+    display: flex;
+    flex-direction: column;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper-strong);
+    text-decoration: none;
+  }
+
+  .sources span {
+    margin-top: 3px;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .finish-card {
+    margin-top: 48px;
+    background: var(--accent-soft);
+  }
+
+  .finish-card h3 {
+    margin: 9px 0 4px;
+  }
+
+  .finish-card p {
+    color: var(--ink-soft);
+    font-size: 0.84rem;
+  }
+
+  .finish-card a {
+    color: var(--accent-dark);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .overview,
+    .tradeoffs,
+    .backend-grid,
+    .evidence,
+    .branches {
+      grid-template-columns: 1fr;
+    }
+
+    .ranks,
+    .request-row,
+    .tokens {
+      grid-template-columns: 1fr 1fr;
+    }
+
+    .matrix {
+      grid-template-columns: 0.8fr 1.2fr;
+    }
+
+    .matrix > div:nth-child(3n) {
+      display: none;
+    }
+  }
+</style>
