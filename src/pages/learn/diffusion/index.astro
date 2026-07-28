@@ -12,7 +12,10 @@ const toc = [
 
 const components = [
   ["Tokenizer", "把文字切成 token，并转换成模型能读取的 ID。"],
-  ["CLIP Text Encoder", "把 token 编码成带上下文的文本向量，告诉模型“要画什么”。"],
+  [
+    "CLIP Text Encoder",
+    "CLIP 全称 Contrastive Language–Image Pre-training（对比式语言—图像预训练），用于把 token 编码成带上下文的文本向量，告诉模型“要画什么”。",
+  ],
   ["UNet", "反复观察当前带噪 latent，并预测应该去掉的噪声。"],
   ["Scheduler", "决定每一步从哪个噪声强度走到下一个噪声强度。"],
   ["VAE Decoder", "把压缩潜空间里的结果还原成最终像素图。"],
@@ -23,10 +26,10 @@ const components = [
   title="Diffusion：一张图看懂文生图推理"
   description="不从公式开始。沿着一条数据流，看 prompt 如何经过 CLIP、UNet、Scheduler 和 VAE，最终从随机噪声变成图片。"
   chapter="01"
-  readingTime="约 12 分钟"
+  readingTime="约 15 分钟"
   difficulty="零基础"
-  updated="2026-07-06"
-  tags={["Stable Diffusion", "CLIP", "UNet", "VAE", "Scheduler"]}
+  updated="2026-07-27"
+  tags={["Stable Diffusion", "CLIP", "UNet", "VAE", "Scheduler", "CFG", "APG"]}
   toc={toc}
 >
   <div class="takeaway">
@@ -90,8 +93,8 @@ const components = [
   </ul>
 
   <p>
-    其中 UNet 是主要计算热点，因为它会在每个采样步骤都执行一次；开启 CFG
-    时，正向提示词和无条件/反向提示词通常还会一起参与计算。
+    其中 UNet 是主要计算热点，因为它会在每个采样步骤都执行一次；开启 CFG 或 APG
+    这类 guidance 时，正向提示词和无条件/反向提示词通常还会一起参与计算。
   </p>
 
   <h2 id="inference-flow">完整推理流程</h2>
@@ -189,16 +192,99 @@ image.save("result.png")</code></pre>
     <span>t = 0<br /><small>接近原图</small></span>
   </div>
 
-  <h3>2. CFG 让图片更“听话”</h3>
+  <h3>2. Guidance 让图片更“听话”，CFG 只是其中一种</h3>
 
   <p>
-    Classifier-Free Guidance（CFG）会比较“有条件”和“无条件”的噪声预测，再放大 prompt
-    带来的方向。Guidance scale 越高通常越贴合文字，但过高会让颜色、结构变得不自然。
+    UNet 每一步输出的都只是“我认为这里的噪声是什么”。想让结果更贴合 prompt，就需要在这个预测上
+    额外施加一个方向，这类做法统称 <strong>guidance</strong>。它是采样循环里的一个可替换模块：
+    输入是同一批噪声预测，输出是修正后的噪声预测，换一种 guidance 不需要改模型权重。
   </p>
 
-  <pre><code>guided_noise =
-    unconditional_noise
-    + guidance_scale * (conditional_noise - unconditional_noise)</code></pre>
+  <p>
+    最常见的实现是 <strong>Classifier-Free Guidance（CFG）</strong>：同时算一次“有条件”和一次
+    “无条件”（或负向提示词）的噪声预测，再沿两者之差的方向放大。
+  </p>
+
+  <pre><code>delta = conditional_noise - unconditional_noise
+guided_noise = unconditional_noise + guidance_scale * delta</code></pre>
+
+  <p>
+    <code>guidance_scale</code> 越大越贴合文字，但 CFG 把整个 <code>delta</code>
+    等比例放大，其中包含了会让预测向量长度不断变长的成分。这就是高 scale 下常见的
+    <strong>过饱和</strong>：颜色发死、对比拉爆、细节出现油腻或结构性伪影。SD1.x 时代
+    <code>guidance_scale</code> 通常只能停在 7 附近，正是这个原因。
+  </p>
+
+  <h4>APG：把 CFG 的更新量拆开再用</h4>
+
+  <p>
+    <strong>Adaptive Projected Guidance（APG）</strong>不改模型、不加推理成本，只改写上面那一行
+    加法。它把 <code>delta</code> 相对于条件预测拆成两部分：
+  </p>
+
+  <div class="compare">
+    <div>
+      <small>平行分量</small>
+      <strong>沿条件预测方向</strong>
+      <p>主要负责把向量“拉长”，是过饱和与伪影的来源，需要压低甚至丢弃。</p>
+    </div>
+    <div>
+      <small>正交分量</small>
+      <strong>垂直于条件预测方向</strong>
+      <p>负责真正改变语义内容、提升 prompt 对齐度，是想保留的部分。</p>
+    </div>
+  </div>
+
+  <p>
+    在此基础上 APG 还做两件事：对更新量做 <strong>norm 截断</strong>（超过阈值就缩回去，避免单步
+    跳太远），以及在步与步之间加一个<strong>负动量</strong>的缓冲，抑制误差沿采样轨迹累积。
+    三者叠加的效果是：同样的 scale 画面不再发死，因此可以把 scale 开到 CFG 站不住的区间。
+  </p>
+
+  <pre><code># CFG：整个 delta 一起放大
+guided = uncond + scale * delta
+
+# APG：先拆分，压低平行分量，再放大
+delta_parallel   = project(delta, onto=cond)   # 拉长向量的成分
+delta_orthogonal = delta - delta_parallel      # 改变内容的成分
+delta_apg = delta_orthogonal + eta * delta_parallel
+guided = cond + scale * rescale(delta_apg)     # rescale = norm 截断</code></pre>
+
+  <p>
+    你看到的“图像推理用 APG、scale 用 7”是很自然的配置：<strong>7 是从 CFG
+    沿用过来的习惯值</strong>，在 APG 下这个强度更安全——CFG 在 7 已经开始出现饱和倾向，APG
+    在同样 7 下画面更干净，同时保留了对 prompt 的贴合度。换句话说，这里
+    <code>scale=7</code> 不是在“更激进”，而是在同一个熟悉的档位上换了一个更稳的施加方式。
+    APG 的 <code>eta</code>（平行分量保留比例，常见取 0）、norm 阈值和动量系数属于实现细节，
+    不同框架默认值不一致，建议直接对照你手上那份实现确认。
+  </p>
+
+  <p>
+    值得注意的是，CFG 和 APG 并不互斥。一些较新的图像模型会在采样的不同阶段切换：前若干步用
+    CFG 把整体构图和语义定下来，之后切到 APG 收细节，避免后期把颜色推爆。
+  </p>
+
+  <h4>常见 guidance 类型速览</h4>
+
+  <ul>
+    <li><strong>CFG：</strong>基线做法，一个 scale 旋钮，代价是每步两次 UNet 前向。</li>
+    <li>
+      <strong>APG：</strong>CFG 的直接替换，拆分 + 截断 + 负动量，解决高 scale 过饱和。
+    </li>
+    <li>
+      <strong>CFG rescale / dynamic thresholding：</strong>只在数值层面把结果拉回原有统计量，
+      比 APG 粗糙但更简单。
+    </li>
+    <li>
+      <strong>蒸馏进模型的 guidance：</strong>把 guidance 效果直接训进权重，推理时只需一次前向，
+      Turbo/Lightning 一类模型走的是这条路。
+    </li>
+  </ul>
+
+  <p>
+    从 infra 角度看，这个分类很实际：<strong>前三种都要每步两次前向，最后一种不用</strong>。
+    guidance 的选择直接决定了单张图的计算量是不是要翻倍。
+  </p>
 
   <h3>3. Cross-Attention 是文字控制图像的入口</h3>
 
@@ -213,7 +299,10 @@ image.save("result.png")</code></pre>
     <div>
       <small>COMPUTE</small>
       <h3>UNet 重复执行</h3>
-      <p>采样 25 步意味着 UNet 至少运行 25 次。分辨率、batch 和 CFG 都会放大计算量。</p>
+      <p>
+        采样 25 步意味着 UNet 至少运行 25 次。分辨率、batch 和 guidance 都会放大计算量：CFG
+        与 APG 都需要每步两次前向。
+      </p>
     </div>
     <div>
       <small>MEMORY</small>
@@ -253,7 +342,11 @@ image.save("result.png")</code></pre>
     <li>Diffusion 从随机噪声开始，通过多步去噪生成图片。</li>
     <li>Stable Diffusion 在较小的 latent 空间工作，最后才通过 VAE 回到像素空间。</li>
     <li>CLIP 提供文本条件，UNet 预测噪声，Scheduler 决定更新路径。</li>
-    <li>UNet 的重复执行是主要计算来源；分辨率、步数、batch 和 CFG 都影响成本。</li>
+    <li>
+      Guidance 是采样循环里可替换的一层，CFG 是最常见的一种，APG
+      通过拆分更新量让高 scale 不再过饱和。
+    </li>
+    <li>UNet 的重复执行是主要计算来源；分辨率、步数、batch 和 guidance 都影响成本。</li>
     <li>一次简单的 Pipeline 调用背后，是一个包含多个模型和循环调度的推理系统。</li>
   </ol>
 
