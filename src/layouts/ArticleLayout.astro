@@ -15,6 +15,9 @@ interface ArticleMeta {
   difficulty?: string;
   updated?: string;
   tags?: string[];
+  eyebrow?: string;
+  backHref?: string;
+  backLabel?: string;
 }
 
 interface Props extends Partial<ArticleMeta> {
@@ -34,6 +37,9 @@ const {
   difficulty,
   updated,
   tags,
+  eyebrow,
+  backHref,
+  backLabel,
 } = Astro.props;
 
 const meta: ArticleMeta = {
@@ -44,6 +50,9 @@ const meta: ArticleMeta = {
   difficulty: frontmatter?.difficulty ?? difficulty,
   updated: frontmatter?.updated ?? updated,
   tags: frontmatter?.tags ?? tags ?? [],
+  eyebrow: frontmatter?.eyebrow ?? eyebrow,
+  backHref: frontmatter?.backHref ?? backHref,
+  backLabel: frontmatter?.backLabel ?? backLabel,
 };
 
 const tocItems = (toc ?? headings).filter((item) => item.depth === 2);
@@ -54,7 +63,7 @@ const tocItems = (toc ?? headings).filter((item) => item.depth === 2);
     <header class="article-hero">
       <div class="shell hero-shell">
         <div class="chapter">{meta.chapter ?? "AI INFRA BASICS"}</div>
-        <p class="eyebrow">零基础入门 AI Infra</p>
+        <p class="eyebrow">{meta.eyebrow ?? "零基础入门 AI Infra"}</p>
         <h1>{meta.title}</h1>
         <p class="article-description">{meta.description}</p>
         <div class="meta-row">
@@ -74,7 +83,9 @@ const tocItems = (toc ?? headings).filter((item) => item.depth === 2);
 
     <div class="shell article-grid">
       <aside class="article-aside">
-        <a class="back-link" href="/learn/">← 返回学习路径</a>
+        <a class="back-link" href={meta.backHref ?? "/learn/"}>
+          ← {meta.backLabel ?? "返回学习路径"}
+        </a>
         {
           tocItems.length > 0 && (
             <nav class="toc" aria-label="文章目录">

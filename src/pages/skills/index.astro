@@ -1,0 +1,202 @@
+---
+import LessonCard from "../../components/LessonCard.astro";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+---
+
+<BaseLayout
+  title="Skills"
+  description="可复用的 AI Infra 工程手册：微调、部署、性能调优的具体操作路径，每篇都能直接照着做。"
+>
+  <section class="skills-hero">
+    <div class="shell">
+      <p class="eyebrow">Skills</p>
+      <h1 class="display">能直接<br />照着做的手册</h1>
+      <p class="lede">
+        「学习路径」讲的是为什么，这里讲的是怎么做。每篇对应一个具体的工程任务：给出可运行的代码、
+        真实的坑、以及判断做对了没有的验收方式。
+      </p>
+    </div>
+  </section>
+
+  <section class="shell skills-section">
+    <div class="stage">
+      <span>FINE-TUNING</span>
+      <div>
+        <h2>微调与适配</h2>
+        <p>用最小的改动把通用模型对齐到具体任务上。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/skills/qwen3-vl-lora/"
+        chapter="S01 · PEFT"
+        title="给 Qwen3-VL 的视觉投影层做 LoRA"
+        description="Transformers + PEFT + DeepSpeed 的完整链路：定位 merger 模块、选 target_modules、处理 ZeRO 与 adapter 保存。"
+        tags={["LoRA", "PEFT", "Qwen3-VL", "DeepSpeed"]}
+      />
+      <LessonCard
+        href="#"
+        chapter="S02 · PEFT"
+        title="全模块 LoRA 与学习率标定"
+        description="把 LoRA 铺到所有权重矩阵之后，怎么系统地找到学习率、rank 与 scaling 的工作点。"
+        tags={["LoRA", "rsLoRA", "调参"]}
+        accent="warm"
+        status="planned"
+      />
+    </div>
+  </section>
+
+  <section class="shell skills-section">
+    <div class="stage">
+      <span>SERVING</span>
+      <div>
+        <h2>部署与服务</h2>
+        <p>把训练完的模型变成能扛住流量的服务。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="#"
+        chapter="S03 · SERVING"
+        title="把 LoRA adapter 部署到 vLLM"
+        description="多 adapter 热切换、合并与不合并的取舍，以及对吞吐的实际影响。"
+        tags={["vLLM", "LoRA", "Serving"]}
+        status="planned"
+      />
+      <LessonCard
+        href="#"
+        chapter="S04 · PROFILING"
+        title="用 Nsight 定位训练瓶颈"
+        description="从 timeline 上区分计算受限、通信受限和数据加载受限，并对症下药。"
+        tags={["Nsight", "Profiling"]}
+        accent="warm"
+        status="planned"
+      />
+    </div>
+  </section>
+
+  <section class="shell how-section">
+    <div class="how-card">
+      <p class="eyebrow">怎么用这个板块</p>
+      <h2 class="section-title">每篇都按同一个结构写。</h2>
+      <div class="how-grid">
+        <div>
+          <strong>01 · 先判断适用性</strong>
+          <span>这个方法解决什么问题，什么时候不该用它。</span>
+        </div>
+        <div>
+          <strong>02 · 可运行的实现</strong>
+          <span>完整代码，不省略配置文件和依赖细节。</span>
+        </div>
+        <div>
+          <strong>03 · 真实的坑</strong>
+          <span>尤其是那些不报错、只让效果变差的问题。</span>
+        </div>
+        <div>
+          <strong>04 · 验收方式</strong>
+          <span>怎么确认做对了，而不是看起来跑通了。</span>
+        </div>
+      </div>
+    </div>
+  </section>
+</BaseLayout>
+
+<style>
+  .skills-hero {
+    padding: 86px 0 80px;
+    border-bottom: 1px solid var(--line);
+    background:
+      radial-gradient(circle at 82% 26%, rgba(15, 118, 110, 0.13), transparent 26%),
+      var(--paper-strong);
+  }
+
+  .skills-section {
+    padding-top: 92px;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 170px 1fr;
+    gap: 32px;
+    margin-bottom: 28px;
+    padding-bottom: 22px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .stage > span {
+    color: var(--accent-dark);
+    font-size: 0.72rem;
+    font-weight: 850;
+    letter-spacing: 0.13em;
+  }
+
+  .stage h2 {
+    margin: 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: clamp(1.65rem, 3vw, 2.25rem);
+    font-weight: 500;
+  }
+
+  .stage p {
+    margin: 6px 0 0;
+    color: var(--ink-faint);
+    font-size: 0.86rem;
+  }
+
+  .lesson-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .how-section {
+    padding: 96px 0 40px;
+  }
+
+  .how-card {
+    padding: 40px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--paper-strong);
+  }
+
+  .how-card .section-title {
+    margin: 6px 0 30px;
+  }
+
+  .how-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 22px;
+  }
+
+  .how-grid strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 0.92rem;
+  }
+
+  .how-grid span {
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+    line-height: 1.6;
+  }
+
+  @media (max-width: 820px) {
+    .how-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+
+  @media (max-width: 700px) {
+    .stage,
+    .lesson-grid,
+    .how-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .how-card {
+      padding: 26px;
+    }
+  }
+</style>

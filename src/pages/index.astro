@@ -78,6 +78,26 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </div>
   </section>
 
+  <section class="skills-teaser shell">
+    <div class="teaser-card">
+      <div>
+        <p class="eyebrow">Skills</p>
+        <h2 class="section-title">需要动手的时候，去 Skills。</h2>
+        <p>
+          学习路径解释为什么，Skills 沉淀怎么做。每篇对应一个具体工程任务，给出可运行的代码、
+          真实的坑和验收方式。第一篇是给 Qwen3-VL 的视觉投影层做 LoRA。
+        </p>
+        <a class="button" href="/skills/">打开 Skills <span aria-hidden="true">→</span></a>
+      </div>
+      <ul>
+        <li><strong>S01</strong><span>Qwen3-VL 视觉投影层 LoRA</span></li>
+        <li><strong>S02</strong><span>全模块 LoRA 与学习率标定</span></li>
+        <li><strong>S03</strong><span>LoRA adapter 部署到 vLLM</span></li>
+        <li><strong>S04</strong><span>用 Nsight 定位训练瓶颈</span></li>
+      </ul>
+    </div>
+  </section>
+
   <section class="roadmap">
     <div class="shell roadmap-grid">
       <div>
@@ -122,6 +142,67 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   .display em {
     color: var(--accent);
     font-style: italic;
+  }
+
+  .skills-teaser {
+    padding-top: 96px;
+  }
+
+  .teaser-card {
+    display: grid;
+    grid-template-columns: 1.25fr 0.75fr;
+    gap: 46px;
+    padding: 42px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--paper-strong);
+  }
+
+  .teaser-card .section-title {
+    margin: 6px 0 14px;
+  }
+
+  .teaser-card > div > p {
+    max-width: 520px;
+    margin: 0 0 22px;
+    color: var(--ink-soft);
+  }
+
+  .teaser-card ul {
+    display: grid;
+    gap: 10px;
+    align-content: start;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .teaser-card li {
+    display: grid;
+    grid-template-columns: 42px 1fr;
+    gap: 12px;
+    align-items: baseline;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .teaser-card li strong {
+    color: var(--warm);
+    font-family: Georgia, serif;
+    font-size: 0.9rem;
+  }
+
+  .teaser-card li span {
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  @media (max-width: 820px) {
+    .teaser-card {
+      grid-template-columns: 1fr;
+      gap: 28px;
+      padding: 26px;
+    }
   }
 
   .hero-actions {

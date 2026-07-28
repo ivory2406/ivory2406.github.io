@@ -1,0 +1,927 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "scope", text: "这件事到底在改什么" },
+  { depth: 2, slug: "anatomy", text: "先定位视觉投影层" },
+  { depth: 2, slug: "what-is-lora", text: "LoRA 微调包含哪些部分" },
+  { depth: 2, slug: "three-libs", text: "三个库各自负责什么" },
+  { depth: 2, slug: "implementation", text: "完整实现" },
+  { depth: 2, slug: "deepspeed", text: "DeepSpeed 配置与取舍" },
+  { depth: 2, slug: "pitfalls", text: "六个真实踩坑点" },
+  { depth: 2, slug: "evaluation", text: "怎么判断训练成功" },
+  { depth: 2, slug: "references", text: "参考论文" },
+];
+
+const stack = [
+  [
+    "Transformers",
+    "提供 Qwen3VLForConditionalGeneration 模型定义、Processor（图像预处理 + chat template）和 Trainer 训练循环。",
+  ],
+  [
+    "PEFT",
+    "把指定的 nn.Linear 换成 LoRA 层，冻结其余权重，管理 adapter 的保存、加载与合并。",
+  ],
+  [
+    "DeepSpeed",
+    "负责分布式与显存：ZeRO 分片优化器状态、梯度与参数，配合混合精度和 activation checkpointing。",
+  ],
+];
+
+// 放在 frontmatter 里避免 JSON 的花括号被当成 JSX 表达式
+const dsConfig = `// ds_zero2.json —— 4B 模型 + 投影层 LoRA 的推荐配置
+{
+  "bf16": { "enabled": true },
+  "zero_optimization": {
+    "stage": 2,
+    "allgather_partitions": true,
+    "reduce_scatter": true,
+    "contiguous_gradients": true,
+    "overlap_comm": true
+  },
+  "gradient_accumulation_steps": "auto",
+  "gradient_clipping": "auto",
+  "train_micro_batch_size_per_gpu": "auto",
+  "train_batch_size": "auto",
+  "steps_per_print": 20
+}`;
+---
+
+<ArticleLayout
+  title="给 Qwen3-VL 的视觉投影层做 LoRA"
+  description="Transformers + PEFT + DeepSpeed 的一条真实链路：先定位 merger 模块，再决定 target_modules，最后处理 ZeRO 与 adapter 保存的边界问题。"
+  chapter="S01"
+  eyebrow="Skills · 可复用工程手册"
+  readingTime="约 22 分钟"
+  difficulty="需要 PyTorch 基础"
+  updated="2026-07-27"
+  backHref="/skills/"
+  backLabel="返回 Skills"
+  tags={["LoRA", "PEFT", "Qwen3-VL", "DeepSpeed", "VLM", "多模态"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>先记住</span>
+    <p>
+      “对视觉投影层做 LoRA”是一个非常小的手术：Qwen3-VL 的投影层就是 vision tower 末端那个
+      两层 MLP（merger）。你真正要处理的难点不在 LoRA 本身，而在<strong
+        >怎么确认模块名、怎么让 DeepSpeed 只分片可训练参数、怎么正确存下 adapter</strong
+      >。
+    </p>
+  </div>
+
+  <h2 id="scope">这件事到底在改什么</h2>
+
+  <p>
+    一个视觉语言模型（VLM）可以粗暴地看成三段：<strong>看图的</strong>、<strong
+      >翻译的</strong
+    >、<strong>说话的</strong>。Qwen3-VL 也是这个结构——一个 ViT 系的视觉编码器（SigLIP-2
+    系谱）、一个把视觉 token 投影到语言模型隐藏维度的 MLP、以及 Qwen3 语言模型主干。
+  </p>
+
+  <div class="pipe">
+    <div>
+      <small>VISION</small>
+      <strong>Vision Encoder</strong>
+      <p>把图像切 patch，输出视觉特征。参数量在 4B 模型里占比不大，但改动它风险最高。</p>
+    </div>
+    <span class="arrow" aria-hidden="true">→</span>
+    <div class="highlight">
+      <small>PROJECTION</small>
+      <strong>Merger / MLP</strong>
+      <p>两层 MLP，把视觉特征维度对齐到 LLM 的 hidden size。这就是“视觉投影层”。</p>
+    </div>
+    <span class="arrow" aria-hidden="true">→</span>
+    <div>
+      <small>LANGUAGE</small>
+      <strong>Qwen3 LLM</strong>
+      <p>接收拼接后的视觉 + 文本 token 序列，自回归生成答案。参数量的绝对主体。</p>
+    </div>
+  </div>
+
+  <p>
+    只对中间这一段做 LoRA，等于宣告了一个非常明确的假设：<strong
+      >视觉编码器已经看懂了图，语言模型也已经会说话，只是两者之间的“翻译”没对齐到你的任务上。</strong
+    >
+  </p>
+
+  <p>
+    这个假设在什么时候成立？典型场景是领域图像的语义没被投影层充分传达——工业质检的缺陷区域、
+    医学影像的病灶、图表里的坐标轴关系。视觉编码器其实提取到了这些特征，但投影后语言模型没有
+    接收到足够的信号。反过来，如果任务是“换一种输出格式”“改说话风格”“遵循新的指令模板”，
+    那问题在语言侧，改投影层不会有帮助。
+  </p>
+
+  <blockquote>
+    <strong>先做判断再动手：</strong>投影层 LoRA 参数量极小（4B 模型上通常不到 1M
+    可训练参数），训练快、显存低、几乎不会破坏原有能力。代价是<strong>容量上限也低</strong
+    >。它适合做对齐修正，不适合灌入大量新知识。
+  </blockquote>
+
+  <h2 id="anatomy">先定位视觉投影层</h2>
+
+  <p>
+    这是整个流程里最容易翻车的一步，而且没有办法靠记忆解决：<strong
+      >不同版本的 Transformers 对 Qwen3-VL 的模块命名并不完全一致</strong
+    >，MoE 变体和 dense 变体的层级也不同。唯一可靠的做法是把模型加载起来，打印出真实的模块名。
+  </p>
+
+  <pre><code>from transformers import Qwen3VLForConditionalGeneration
+import torch
+
+model = Qwen3VLForConditionalGeneration.from_pretrained(
+    "Qwen/Qwen3-VL-4B-Instruct",
+    dtype=torch.bfloat16,
+    device_map="cpu",          # 只是为了看结构，不要占 GPU
+)
+
+# 1) 先看顶层结构，确认 vision tower 叫什么
+print(model)
+
+# 2) 再把所有 Linear 层名字过一遍，挑出投影层
+for name, module in model.named_modules():
+    if isinstance(module, torch.nn.Linear) and "visual" in name:
+        print(name, tuple(module.weight.shape))</code></pre>
+
+  <p>
+    在常见的 dense 版本上，你会看到类似 <code>visual.merger.linear_fc1</code> /
+    <code>visual.merger.linear_fc2</code> 这样的路径（部分版本是
+    <code>visual.merger.mlp.0</code> / <code>mlp.2</code>）。<strong
+      >请以你打印出来的结果为准</strong
+    >，下面所有 <code>target_modules</code> 都基于你实际看到的名字来写。
+  </p>
+
+  <p>
+    Qwen3-VL 还引入了 <strong>DeepStack</strong>：不只取视觉编码器最后一层的输出，而是把多个
+    层级的特征分别经过 merger 注入语言模型。这意味着<strong>投影层可能不止一个</strong>。如果
+    打印结果里出现了带索引的多个 merger，你需要决定是全都加 LoRA 还是只加其中几层——默认建议
+    全加，它们本来就是一组。
+  </p>
+
+  <div class="note">
+    <strong>一个便捷但有风险的写法：</strong>PEFT 的 <code>target_modules</code> 支持后缀匹配，
+    所以写 <code>["linear_fc1", "linear_fc2"]</code> 会把语言模型里同名的层<em>也</em>一起
+    命中。要精确锁定视觉侧，用完整路径或正则，并在包完之后务必核对可训练参数量。
+  </div>
+
+  <h2 id="what-is-lora">LoRA 微调包含哪些部分</h2>
+
+  <p>
+    回到你的第二个问题。“做一次 LoRA 微调”在实践中是五个独立的决策，任何一个错了训练都不会给
+    你报错，只会给你一个效果平平的模型。
+  </p>
+
+  <h3>1. 数学形式：改的是增量，不是权重</h3>
+
+  <p>
+    LoRA 的原始论文（<a href="https://arxiv.org/abs/2106.09685">Hu et al., 2021</a>）观察到：
+    微调带来的权重增量 ΔW 往往是低秩的。既然如此，就不必训练完整的 ΔW，只训练它的两个低秩因子。
+  </p>
+
+  <pre><code>h = W0 @ x + (alpha / r) * (B @ A @ x)
+#   ↑ 冻结          ↑ 只有 A、B 参与训练
+
+# A: (r, d_in)   高斯随机初始化
+# B: (d_out, r)  全零初始化 → 训练开始时增量恰好为 0</code></pre>
+
+  <p>
+    B 初始化为零很关键：它保证加上 adapter 的那一刻，模型输出与原模型<strong>完全一致</strong
+    >，训练是从原模型出发的平滑过渡，而不是一次跳变。
+  </p>
+
+  <h3>2. 秩 r 与缩放 alpha</h3>
+
+  <p>
+    <code>r</code> 决定容量，<code>alpha / r</code> 决定增量被放大多少。社区流传的
+    “alpha = 2r” 是可用的起点，但更值得知道的是它的失效点：<strong
+      >当 r 较大时，固定的 alpha/r 缩放会让学习实质变慢</strong
+    >。rsLoRA（<a href="https://arxiv.org/html/2312.03732">Kalajdzievski, 2023</a>）指出缩放
+    应为 alpha/√r，PEFT 里对应 <code>use_rslora=True</code>。
+  </p>
+
+  <p>
+    对投影层这种单点小手术，<code>r=8~16</code> 通常够用。投影层只有两个 Linear，把 r 开到
+    128 不会让它学到更多，只会让优化更难。
+  </p>
+
+  <h3>3. 打在哪些模块上（target_modules）</h3>
+
+  <p>
+    这是影响最大、也最容易被草率决定的一项。早期实践习惯只对注意力的
+    <code>q_proj</code> / <code>v_proj</code> 加 LoRA，但近期的经验研究给出了相反的结论：
+    <strong>要接近全参微调的效果，LoRA 应该覆盖所有权重矩阵，尤其不能漏掉 MLP</strong
+    >（Thinking Machines Lab 的
+    <a href="https://thinkingmachines.ai/blog/lora/">LoRA Without Regret</a>，2025；TRL 已把
+    该配方写进
+    <a href="https://huggingface.co/docs/trl/lora_without_regret">官方文档</a>）。
+  </p>
+
+  <p>
+    这条结论和本文的任务并不矛盾，但值得摆在一起看：<strong
+      >“只打投影层”是一个刻意收窄的选择</strong
+    >，你换来的是安全和速度，付出的是容量。如果实测效果不够，扩大 target_modules
+    是第一个该动的旋钮，而不是继续加大 r。
+  </p>
+
+  <h3>4. 学习率</h3>
+
+  <p>
+    LoRA 的最优学习率<strong>比全参微调高约一个数量级</strong>，这是上面那份研究里最实用的一条
+    经验（约 10×）。用全参微调的 1e-5 去训 LoRA，通常什么都学不到。投影层 LoRA 的合理起点是
+    <code>1e-4</code> 到 <code>2e-4</code>。
+  </p>
+
+  <p>
+    另有一类改进直接针对 A、B 的不对称性：LoRA+（<a
+      href="https://arxiv.org/abs/2402.12354">Hayou et al., 2024</a
+    >）指出 B 应该用比 A 更大的学习率，PEFT 支持
+    <code>loraplus_lr_ratio</code>。这属于调优阶段的选项，不必在第一版就引入。
+  </p>
+
+  <h3>5. 训练目标与数据格式</h3>
+
+  <p>
+    多模态 SFT 的 loss 只应该算在<strong>回答部分</strong>的 token 上。图像 token、系统提示、
+    用户问题都要被 mask 成 <code>-100</code>。这一步做错的表现很典型：loss
+    曲线看起来很漂亮地下降，但模型学会的是复述问题。
+  </p>
+
+  <h3>还有一类容易被忽略的成本：LoRA 不是全参微调的等价替代</h3>
+
+  <p>
+    即使调好了上面所有参数，LoRA 学到的权重结构和全参微调仍然不同。<a
+      href="https://arxiv.org/abs/2410.21228">LoRA vs Full Fine-tuning: An Illusion of
+      Equivalence</a
+    >（Shuttleworth et al., 2024）发现 LoRA 会引入原权重 SVD 谱里不存在的新奇异向量
+    （文中称为 <em>intruder dimensions</em>），在目标任务上分数相当，但在分布外任务和
+    连续学习上更脆弱。
+  </p>
+
+  <p>
+    对投影层微调这件事，这个结论的实际含义是：<strong>务必保留一份原模型的通用能力评测基线</strong
+    >，训练后回测。不要只看你自己那个任务的指标涨了多少。
+  </p>
+
+  <div class="variant-table">
+    <table>
+      <thead>
+        <tr><th>变体</th><th>改了什么</th><th>什么时候值得开</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td><strong>QLoRA</strong></td>
+          <td>基座权重量化到 4-bit，adapter 仍是 bf16</td>
+          <td>显存不够时。4B 模型在单卡上通常用不到</td>
+        </tr>
+        <tr>
+          <td><strong>rsLoRA</strong></td>
+          <td>缩放改为 alpha/√r</td>
+          <td>需要用较大 r 时，几乎零成本，建议默认开</td>
+        </tr>
+        <tr>
+          <td><strong>DoRA</strong></td>
+          <td>把更新拆成幅度和方向分别学</td>
+          <td>低 r 下想多榨一点效果；训练稍慢</td>
+        </tr>
+        <tr>
+          <td><strong>PiSSA</strong></td>
+          <td>用原权重 SVD 的主成分初始化 A、B</td>
+          <td>希望更快收敛；与零初始化的平滑起步取舍</td>
+        </tr>
+        <tr>
+          <td><strong>LoRA+</strong></td>
+          <td>A、B 用不同学习率</td>
+          <td>基础配方调完之后的精调阶段</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    需要提醒的是，一份 2026 年的对照实验（<a href="https://arxiv.org/html/2602.04998v1"
+      >Vanilla LoRA May Suffice for LLM Fine-tuning</a
+    >）发现：<strong>各家变体偏好的学习率区间不同，一旦学习率各自调好，它们的差距会大幅收窄</strong
+    >。所以先把 vanilla LoRA 的学习率调对，再考虑换变体。
+  </p>
+
+  <h2 id="three-libs">三个库各自负责什么</h2>
+
+  <p>
+    这三个库的职责边界很清楚，把它想成一条装配线，出问题时也更容易定位到是哪一环。
+  </p>
+
+  <div class="component-list">
+    {
+      stack.map(([name, description], index) => (
+        <div>
+          <span>{String(index + 1).padStart(2, "0")}</span>
+          <strong>{name}</strong>
+          <p>{description}</p>
+        </div>
+      ))
+    }
+  </div>
+
+  <p>
+    调用顺序是固定的：<strong
+      >先用 Transformers 加载模型 → 再用 PEFT 包上 adapter → 最后交给 Trainer，由它读取
+      DeepSpeed 配置</strong
+    >。顺序颠倒会出问题，尤其是在 ZeRO-3 下——如果模型已经被 DeepSpeed 分片，再套 PEFT
+    就拿不到完整的权重形状了。
+  </p>
+
+  <h2 id="implementation">完整实现</h2>
+
+  <h3>第一步：加载并冻结</h3>
+
+  <pre><code>import torch
+from transformers import (
+    Qwen3VLForConditionalGeneration,
+    AutoProcessor,
+)
+
+MODEL_ID = "Qwen/Qwen3-VL-4B-Instruct"
+
+processor = AutoProcessor.from_pretrained(MODEL_ID)
+model = Qwen3VLForConditionalGeneration.from_pretrained(
+    MODEL_ID,
+    dtype=torch.bfloat16,
+    attn_implementation="flash_attention_2",   # 有环境支持就开
+)
+
+model.config.use_cache = False          # 训练时必须关，否则和 checkpointing 冲突
+model.enable_input_require_grads()      # 开 gradient checkpointing 时必需</code></pre>
+
+  <p>
+    <code>enable_input_require_grads()</code> 这一行经常被漏掉。当整个视觉编码器都被冻结、
+    又启用了 gradient checkpointing 时，反向传播会因为输入不需要梯度而在中途断掉，报出
+    “element 0 of tensors does not require grad”。
+  </p>
+
+  <h3>第二步：只给投影层加 LoRA</h3>
+
+  <pre><code>from peft import LoraConfig, get_peft_model
+
+# 用第一节打印出来的真实模块名，这里以 dense 版常见命名为例
+VISION_PROJECTOR = [
+    "visual.merger.linear_fc1",
+    "visual.merger.linear_fc2",
+]
+
+lora_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    lora_dropout=0.05,
+    bias="none",
+    use_rslora=True,
+    target_modules=VISION_PROJECTOR,   # 精确路径，避免误伤 LLM 同名层
+    task_type="CAUSAL_LM",
+)
+
+model = get_peft_model(model, lora_config)
+model.print_trainable_parameters()
+# 期望看到极小的比例，例如 trainable: 0.02% 量级</code></pre>
+
+  <div class="note">
+    <strong>这一行输出就是你的验收点。</strong>如果可训练参数量比预期大一个数量级，说明后缀
+    匹配把语言模型的层也命中了；如果是 0，说明模块名写错了——PEFT 在完全没匹配到时会抛错，但
+    在部分匹配时不会。
+  </div>
+
+  <p>
+    如果 DeepStack 带来了多个 merger，用正则一次性覆盖更省事：
+  </p>
+
+  <pre><code>lora_config = LoraConfig(
+    r=16,
+    lora_alpha=32,
+    # 匹配 visual 下所有 merger 的两个 fc，无论有几组
+    target_modules=r"visual\..*merger.*\.(linear_fc1|linear_fc2)",
+    task_type="CAUSAL_LM",
+)</code></pre>
+
+  <h3>第三步：数据与 collator</h3>
+
+  <p>
+    多模态 collator 是自定义代码量最大的地方。核心是两件事：用 chat template 把对话拼成文本，
+    以及<strong>把非回答部分的 label mask 掉</strong>。
+  </p>
+
+  <pre><code>from qwen_vl_utils import process_vision_info
+
+def collate_fn(examples):
+    texts, image_inputs = [], []
+    for ex in examples:
+        texts.append(
+            processor.apply_chat_template(
+                ex["messages"], tokenize=False, add_generation_prompt=False
+            )
+        )
+        imgs, _ = process_vision_info(ex["messages"])
+        image_inputs.append(imgs)
+
+    batch = processor(
+        text=texts, images=image_inputs,
+        return_tensors="pt", padding=True,
+    )
+
+    labels = batch["input_ids"].clone()
+    labels[labels == processor.tokenizer.pad_token_id] = -100
+
+    # 图像占位 token 不参与 loss
+    image_token_id = processor.tokenizer.convert_tokens_to_ids("&lt;|image_pad|&gt;")
+    labels[labels == image_token_id] = -100
+
+    batch["labels"] = labels
+    return batch</code></pre>
+
+  <p>
+    上面这版只 mask 了 pad 和图像 token。生产环境还应该 mask 掉
+    system + user 段，只保留 assistant 回答参与 loss。做法是逐条定位 assistant
+    起始位置，把之前的全部置为 <code>-100</code>。
+  </p>
+
+  <h3>第四步：训练</h3>
+
+  <pre><code>from transformers import Trainer, TrainingArguments
+
+args = TrainingArguments(
+    output_dir="./qwen3vl-projector-lora",
+    per_device_train_batch_size=1,
+    gradient_accumulation_steps=16,
+    num_train_epochs=2,
+    learning_rate=2e-4,             # LoRA 用 1e-4~2e-4，不是 1e-5
+    lr_scheduler_type="cosine",
+    warmup_ratio=0.03,
+    bf16=True,
+    gradient_checkpointing=True,
+    logging_steps=10,
+    save_strategy="epoch",
+    deepspeed="ds_zero2.json",      # 下一节给配置
+    remove_unused_columns=False,    # 多模态必须关，否则图像字段会被丢掉
+    report_to="tensorboard",
+)
+
+trainer = Trainer(
+    model=model,
+    args=args,
+    train_dataset=train_dataset,
+    data_collator=collate_fn,
+)
+
+trainer.train()
+model.save_pretrained("./qwen3vl-projector-lora/final")</code></pre>
+
+  <p>
+    <code>remove_unused_columns=False</code> 是多模态训练的必选项。Trainer
+    默认会剔除模型 forward 签名里没有的列，而图像相关字段常常就这么消失，最后表现为“模型只在
+    读文本”。
+  </p>
+
+  <h2 id="deepspeed">DeepSpeed 配置与取舍</h2>
+
+  <p>
+    先说结论：<strong>投影层 LoRA 这个场景，ZeRO-2 通常比 ZeRO-3 更合适</strong>。理解为什么，
+    需要回到 ZeRO 各阶段分别在切什么。
+  </p>
+
+  <div class="zero-grid">
+    <div>
+      <small>ZeRO-1</small>
+      <strong>切优化器状态</strong>
+      <p>只有可训练参数才有优化器状态。LoRA 下这部分本来就极小，收益有限。</p>
+    </div>
+    <div>
+      <small>ZeRO-2</small>
+      <strong>切优化器状态 + 梯度</strong>
+      <p>同理，梯度只存在于 adapter 上。但模型参数每卡完整一份，实现简单、通信少。</p>
+    </div>
+    <div>
+      <small>ZeRO-3</small>
+      <strong>再切模型参数</strong>
+      <p>这才是 LoRA 场景下真正省显存的部分：4B 基座权重被分摊到各卡。代价是通信显著增加。</p>
+    </div>
+  </div>
+
+  <p>
+    关键洞察是：<strong>LoRA 让 ZeRO 的前两个阶段几乎失去意义</strong>。优化器状态和梯度原本是
+    显存大户，但 adapter 只有不到 1M 参数，切它没什么可省的。真正占显存的是那份冻结的 4B
+    基座权重，只有 ZeRO-3 会去动它。
+  </p>
+
+  <p>
+    那为什么还推荐 ZeRO-2？因为 4B 模型在 bf16 下权重约 8GB，<strong
+      >单张 A100/H100 完全放得下</strong
+    >。这时候开 ZeRO-3 换来的显存收益，抵不上它每次 forward/backward 都要 all-gather
+    参数的通信开销——而这些参数是冻结的，本来一直不变。
+  </p>
+
+  <pre><code>{dsConfig}</code></pre>
+
+  <p>
+    那些 <code>"auto"</code> 值会由 Trainer 用 TrainingArguments 里的对应参数填充。手写具体
+    数字反而容易和 <code>TrainingArguments</code> 冲突，DeepSpeed 会直接报参数不一致。
+  </p>
+
+  <h3>什么时候确实需要 ZeRO-3</h3>
+
+  <p>
+    当你从 4B 换到更大的模型（30B MoE 变体、或者 Qwen3-VL 的更大档位），单卡放不下基座权重时，
+    ZeRO-3 就成了必需。此时有两个 LoRA 特有的坑：
+  </p>
+
+  <ul>
+    <li>
+      <strong>保存 adapter 时拿到空张量。</strong>ZeRO-3 下参数是分片的，直接调
+      <code>save_pretrained</code> 可能存出 shape 正确但全是 0 的权重。需要让 DeepSpeed
+      先把参数聚合起来（Trainer 较新版本已处理，但跨版本务必验证存档能加载并复现训练末尾的 loss）。
+    </li>
+    <li>
+      <strong>冻结参数与 ZeRO-3 的交互。</strong>把大部分参数设成
+      <code>requires_grad=False</code> 后，某些 DeepSpeed 版本在构建参数分组时会出现边界情况。
+      PEFT 官方给出了配合 Accelerate 的
+      <a href="https://huggingface.co/docs/peft/v0.10.0/accelerate/deepspeed">DeepSpeed 集成指南</a
+      >，跨大版本升级时值得对照一遍。
+    </li>
+  </ul>
+
+  <div class="note">
+    <strong>一个务实的检查手段：</strong>训练结束后，把保存下来的 adapter 重新加载到干净的基座
+    上，跑同一批数据算 loss。如果和训练末尾的 loss 相差很大，说明 adapter
+    没被正确保存——这个 bug 在 ZeRO-3 下相当常见，而且不会有任何报错。
+  </div>
+
+  <h2 id="pitfalls">六个真实踩坑点</h2>
+
+  <ol class="pitfalls">
+    <li>
+      <strong>模块名靠猜。</strong>Transformers 版本之间 Qwen3-VL 的命名有差异，MoE 与 dense
+      变体层级也不同。永远先 <code>named_modules()</code> 打印确认。
+    </li>
+    <li>
+      <strong>后缀匹配误伤语言模型。</strong><code>target_modules=["linear_fc1"]</code>
+      会命中 LLM 里的同名层。用完整路径或正则，并以
+      <code>print_trainable_parameters()</code> 的数字为准。
+    </li>
+    <li>
+      <strong>用了全参微调的学习率。</strong>1e-5 对 LoRA 太小，症状是 loss
+      几乎不动，容易被误判为“数据有问题”。
+    </li>
+    <li>
+      <strong>忘记 <code>remove_unused_columns=False</code>。</strong>图像字段被 Trainer
+      静默丢弃，模型退化成纯文本训练，且不报错。
+    </li>
+    <li>
+      <strong>没关 <code>use_cache</code> 或没开 <code>enable_input_require_grads</code>。</strong
+      >前者和 gradient checkpointing 冲突，后者导致全冻结视觉塔时反向传播断链。
+    </li>
+    <li>
+      <strong>ZeRO-3 下 adapter 存成空权重。</strong>用“重新加载并复算 loss”来验收，不要相信
+      文件存在就等于保存成功。
+    </li>
+  </ol>
+
+  <h2 id="evaluation">怎么判断训练成功</h2>
+
+  <p>
+    投影层 LoRA 的评测有一个特殊之处：<strong>它的目标是改善对齐，不是灌入知识</strong>，
+    所以只看任务指标会看不出问题。建议三条线一起看。
+  </p>
+
+  <div class="eval-grid">
+    <div>
+      <small>目标任务</small>
+      <strong>该涨</strong>
+      <p>你的领域测试集。如果不涨，先扩大 target_modules，而不是加大 r。</p>
+    </div>
+    <div>
+      <small>通用能力</small>
+      <strong>不该跌</strong>
+      <p>训练前留一份通用 VQA / caption 基线，训练后回测。跌了说明改动过头。</p>
+    </div>
+    <div>
+      <small>纯文本能力</small>
+      <strong>应当不变</strong>
+      <p>只改了投影层，语言能力理论上完全不受影响。若变了，说明 LoRA 打到了 LLM 上。</p>
+    </div>
+  </div>
+
+  <p>
+    第三条线尤其有用——它是一个<strong>免费的正确性断言</strong>。只对视觉投影层做 LoRA
+    时，纯文本任务的输出应该和原模型逐 token 一致。不一致就意味着 target_modules 选错了，
+    这比看参数量更能说明问题。
+  </p>
+
+  <p>
+    关于“通用能力不该跌”，多模态微调里的遗忘现象有专门研究：<a
+      href="https://arxiv.org/html/2309.10313v1">Investigating the Catastrophic Forgetting in
+      Multimodal Large Language Models</a
+    >（Zhai et al.）系统性地量化了微调后 MLLM 在原有能力上的退化。把 LoRA
+    限制在投影层是抑制这种退化的手段之一，也有工作（如
+    <a href="https://arxiv.org/abs/2509.22195">Fine-Tuning VLMs into VLAs Without Catastrophic
+      Forgetting</a
+    >）在下游任务里明确依赖 LoRA 的最小改动特性来保住基座能力。
+  </p>
+
+  <h2 id="references">参考论文</h2>
+
+  <p>本文引用的工作，按主题分组。</p>
+
+  <div class="refs">
+    <p class="ref-group">LoRA 基础与变体</p>
+    <ul>
+      <li>
+        <a href="https://arxiv.org/abs/2106.09685">LoRA: Low-Rank Adaptation of Large Language
+          Models</a
+        > — Hu et al., 2021. 原始方法。
+      </li>
+      <li>
+        <a href="https://arxiv.org/html/2312.03732">A Rank Stabilization Scaling Factor for
+          Fine-Tuning with LoRA</a
+        > — Kalajdzievski, 2023. rsLoRA，alpha/√r 缩放。
+      </li>
+      <li>
+        <a href="https://arxiv.org/abs/2402.12354">LoRA+: Efficient Low Rank Adaptation of Large
+          Models</a
+        > — Hayou et al., 2024. A、B 分设学习率。
+      </li>
+      <li>
+        <a href="https://arxiv.org/abs/2407.11046">A Survey on LoRA of Large Language Models</a>
+        — 2024. 变体全景综述。
+      </li>
+    </ul>
+
+    <p class="ref-group">LoRA 的边界与配方</p>
+    <ul>
+      <li>
+        <a href="https://thinkingmachines.ai/blog/lora/">LoRA Without Regret</a> — Thinking
+        Machines Lab, 2025. 覆盖所有层、学习率约 10× 全参微调；<a
+          href="https://huggingface.co/docs/trl/lora_without_regret">TRL 文档版</a
+        >。
+      </li>
+      <li>
+        <a href="https://arxiv.org/abs/2410.21228">LoRA vs Full Fine-tuning: An Illusion of
+          Equivalence</a
+        > — Shuttleworth et al., 2024. intruder dimensions 与分布外脆弱性。
+      </li>
+      <li>
+        <a href="https://arxiv.org/html/2602.04998v1">Vanilla LoRA May Suffice for LLM
+          Fine-tuning</a
+        > — 2026. 学习率调平后各变体差距收窄。
+      </li>
+    </ul>
+
+    <p class="ref-group">多模态与模型本体</p>
+    <ul>
+      <li>
+        <a href="https://arxiv.org/abs/2511.21631">Qwen3-VL Technical Report</a> — 2025.
+        架构、DeepStack 与训练细节。
+      </li>
+      <li>
+        <a href="https://huggingface.co/docs/transformers/v5.0.0rc0/en/model_doc/qwen3_vl"
+          >Transformers · Qwen3-VL 文档</a
+        > — 模块结构与 API 的权威参考。
+      </li>
+      <li>
+        <a href="https://arxiv.org/html/2309.10313v1">Investigating the Catastrophic Forgetting in
+          Multimodal Large Language Models</a
+        > — Zhai et al. 多模态微调的遗忘量化。
+      </li>
+      <li>
+        <a href="https://arxiv.org/abs/2509.22195">Fine-Tuning VLMs into VLAs Without Catastrophic
+          Forgetting</a
+        > — 2025. 用 LoRA 最小改动保住基座能力。
+      </li>
+      <li>
+        <a href="https://arxiv.org/html/2411.12787v2">Visual Cue Enhancement and Dual Low-Rank
+          Adaptation</a
+        > — 视觉侧与语言侧分设 LoRA 的思路。
+      </li>
+    </ul>
+
+    <p class="ref-group">工程与分布式</p>
+    <ul>
+      <li>
+        <a href="https://huggingface.co/docs/peft/v0.10.0/accelerate/deepspeed">PEFT × DeepSpeed
+          集成指南</a
+        > — ZeRO-3 与 adapter 保存的官方说明。
+      </li>
+      <li>
+        <a href="https://github.com/microsoft/DeepSpeed/blob/master/docs/code-docs/source/zero3.rst"
+          >DeepSpeed ZeRO-3 文档</a
+        > — 三个阶段分别切什么。
+      </li>
+    </ul>
+  </div>
+
+  <div class="next-card">
+    <span>相关阅读</span>
+    <h3>Diffusion 里的 guidance 也是同一种思路</h3>
+    <p>
+      都是在不改动模型权重的前提下，用一个很小的模块去修正模型的行为。第 01 篇里的 CFG 与 APG
+      是推理侧的版本。
+    </p>
+    <a href="/learn/diffusion/">去看 Diffusion 推理 →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .next-card,
+  .note {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway span,
+  .next-card > span {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 0;
+    font-size: 1.02rem;
+  }
+
+  .note {
+    margin: 1.6rem 0;
+    border-left: 3px solid var(--accent);
+    font-size: 0.94rem;
+  }
+
+  .pipe {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr auto 1fr;
+    gap: 12px;
+    align-items: stretch;
+    margin: 2rem 0;
+  }
+
+  .pipe > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .pipe > div.highlight {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .pipe small,
+  .zero-grid small,
+  .eval-grid small {
+    display: block;
+    margin-bottom: 8px;
+    color: var(--accent-dark);
+    font-size: 0.66rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+  }
+
+  .pipe strong,
+  .zero-grid strong,
+  .eval-grid strong {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 1rem;
+  }
+
+  .pipe p,
+  .zero-grid p,
+  .eval-grid p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.84rem;
+    line-height: 1.6;
+  }
+
+  .arrow {
+    align-self: center;
+    color: var(--ink-faint);
+    font-size: 1.1rem;
+  }
+
+  .component-list {
+    display: grid;
+    gap: 14px;
+    margin: 2rem 0;
+  }
+
+  .component-list > div {
+    display: grid;
+    grid-template-columns: 46px 1fr;
+    gap: 6px 16px;
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .component-list span {
+    grid-row: span 2;
+    color: var(--warm);
+    font-family: Georgia, serif;
+    font-size: 1.5rem;
+    font-weight: 700;
+    opacity: 0.7;
+  }
+
+  .component-list p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+  }
+
+  .zero-grid,
+  .eval-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    margin: 2rem 0;
+  }
+
+  .zero-grid > div,
+  .eval-grid > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .variant-table {
+    margin: 2rem 0;
+    overflow-x: auto;
+  }
+
+  .variant-table td:first-child {
+    white-space: nowrap;
+  }
+
+  .pitfalls li {
+    margin-bottom: 0.7rem;
+  }
+
+  .refs {
+    margin: 2rem 0;
+  }
+
+  .ref-group {
+    margin: 1.8rem 0 0.4rem;
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .refs ul {
+    margin: 0;
+    padding-left: 1.1rem;
+  }
+
+  .refs li {
+    margin-bottom: 0.5rem;
+    color: var(--ink-soft);
+    font-size: 0.9rem;
+  }
+
+  .next-card {
+    margin-top: 3rem;
+  }
+
+  .next-card h3 {
+    margin: 0 0 8px;
+    font-size: 1.3rem;
+  }
+
+  .next-card a {
+    display: inline-block;
+    margin-top: 12px;
+    color: var(--accent-dark);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 820px) {
+    .pipe,
+    .zero-grid,
+    .eval-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .arrow {
+      justify-self: center;
+      transform: rotate(90deg);
+    }
+  }
+</style>
