@@ -1,0 +1,1318 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "two-ways", text: "两种生成方式" },
+  { depth: 2, slug: "quadratic", text: "为什么视频越长越贵" },
+  { depth: 2, slug: "autoregressive", text: "自回归为什么适合流式" },
+  { depth: 2, slug: "hybrid", text: "现在的流式模型其实是混合体" },
+  { depth: 2, slug: "tradeoffs", text: "两条路线各自的代价" },
+  { depth: 2, slug: "papers", text: "近两年关键论文" },
+  { depth: 2, slug: "map", text: "一张知识图" },
+  { depth: 2, slug: "next", text: "学完应该记住什么" },
+];
+
+// 估算口径：Wan2.1 风格的 VAE（时间 4×、空间 8×8 压缩）+ DiT patch 1×2×2，832×480 @16fps。
+// 每秒约 4 个 latent 帧，每个 latent 帧 52×30 = 1560 个 token。
+const tokensPerSecond = 4 * 1560;
+
+// 代价曲线：以 5 秒为 1 归一化。
+// 全序列 Diffusion：attention 两两相连，∝ 时长²。
+// 滑动窗口自回归：每段只看固定窗口，总代价 ∝ 时长。
+const durations = [5, 10, 16, 20, 30, 45, 60];
+const costRows = durations.map((seconds) => ({
+  seconds,
+  tokens: seconds * tokensPerSecond,
+  diffusion: (seconds / 5) ** 2,
+  autoregressive: seconds / 5,
+}));
+
+const chart = { width: 680, height: 320, left: 52, right: 96, top: 20, bottom: 44 };
+const plotW = chart.width - chart.left - chart.right;
+const plotH = chart.height - chart.top - chart.bottom;
+const yMax = 150;
+const x = (s: number) => chart.left + (s / 60) * plotW;
+const y = (v: number) => chart.top + plotH - (v / yMax) * plotH;
+const linePath = (key: "diffusion" | "autoregressive") =>
+  costRows.map((row, i) => `${i === 0 ? "M" : "L"}${x(row.seconds)},${y(row[key])}`).join(" ");
+const yTicks = [0, 50, 100, 150];
+const xTicks = [0, 10, 20, 30, 40, 50, 60];
+
+const papers = [
+  {
+    date: "2024-07",
+    name: "Diffusion Forcing",
+    id: "2407.01392",
+    route: "混合",
+    point: "每个 token 独立噪声强度，因果模型也能用扩散去噪，并能滚动生成超出训练长度的序列。",
+  },
+  {
+    date: "2024-10",
+    name: "Pyramidal Flow Matching",
+    id: "2410.05954",
+    route: "混合",
+    point: "时间维度自回归、空间维度金字塔式 flow matching，用更少 token 训练视频模型。",
+  },
+  {
+    date: "2024-12",
+    name: "HunyuanVideo",
+    id: "2412.03603",
+    route: "Diffusion",
+    point: "13B 级全注意力视频 DiT，代表“一次性生成整段”的主流路线。",
+  },
+  {
+    date: "2024-12",
+    name: "CausVid",
+    id: "2412.07772",
+    route: "自回归",
+    point: "把双向 DiT 改造成因果自回归，50 步蒸馏到 4 步，借助 KV cache 单卡 9.4 FPS 流式生成。",
+  },
+  {
+    date: "2025-02",
+    name: "Step-Video-T2V",
+    id: "2502.10248",
+    route: "Diffusion",
+    point: "30B 参数全注意力 DiT，最长 204 帧，进一步说明长度受注意力成本约束。",
+  },
+  {
+    date: "2025-03",
+    name: "Wan",
+    id: "2503.20314",
+    route: "Diffusion",
+    point: "开源主力视频 DiT，默认输出约 5 秒（81 帧），是很多流式工作的蒸馏教师。",
+  },
+  {
+    date: "2025-04",
+    name: "FramePack",
+    id: "2504.12626",
+    route: "混合",
+    point: "按重要性压缩历史帧，固定上下文长度里塞进更多帧，并提出抗漂移采样。",
+  },
+  {
+    date: "2025-04",
+    name: "SkyReels-V2",
+    id: "2504.13074",
+    route: "混合",
+    point: "在大模型上落地 Diffusion Forcing，用非递减噪声调度生成“无限长”影视视频。",
+  },
+  {
+    date: "2025-05",
+    name: "MAGI-1",
+    id: "2505.13211",
+    route: "自回归",
+    point: "24B 参数、按 chunk 自回归，峰值推理成本与视频长度无关，原生支持流式。",
+  },
+  {
+    date: "2025-06",
+    name: "Self Forcing",
+    id: "2506.08009",
+    route: "自回归",
+    point: "训练时就用自己生成的帧做上下文，缓解 exposure bias；单卡亚秒级延迟实时流式。",
+  },
+  {
+    date: "2025-06",
+    name: "Radial Attention",
+    id: "2506.19852",
+    route: "Diffusion",
+    point: "O(n log n) 稀疏注意力替代 O(n²)，让现有视频 DiT 生成长度提升到 4 倍。",
+  },
+  {
+    date: "2025-09",
+    name: "LongLive",
+    id: "2509.22622",
+    route: "自回归",
+    point: "短窗口注意力 + frame sink + KV recache，H100 上 20.7 FPS，最长 240 秒，可中途换 prompt。",
+  },
+  {
+    date: "2025-09",
+    name: "Rolling Forcing",
+    id: "2509.25161",
+    route: "混合",
+    point: "窗口内多帧按递增噪声联合去噪 + attention sink，单卡实时生成数分钟视频。",
+  },
+  {
+    date: "2025-10",
+    name: "Self-Forcing++",
+    id: "2510.02283",
+    route: "自回归",
+    point: "用教师模型纠正学生自己生成的长视频片段，长度扩展到教师的 20 倍，最长 4 分 15 秒。",
+  },
+];
+---
+
+<ArticleLayout
+  title="自回归 vs Diffusion：视频为什么有两条生成路线"
+  description="主流生视频模型用 Diffusion 一次性生成整段，而流式和实时模型普遍转向自回归。从注意力复杂度出发，看清两者的原理、代价和近两年的融合趋势。"
+  chapter="01·B"
+  readingTime="约 20 分钟"
+  difficulty="入门"
+  updated="2026-10-10"
+  tags={["Video Generation", "DiT", "Autoregressive", "KV Cache", "Self Forcing", "Streaming"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>先记住</span>
+    <p>
+      Diffusion 让整段视频的所有帧互相“看见”，质量好但成本随时长平方增长；自回归只让新帧看过去，
+      能边生成边播放，成本随时长线性增长。今天的流式视频模型，大多是“帧间自回归、帧内扩散”的混合体。
+    </p>
+  </div>
+
+  <p class="prereq">
+    建议先读 <a href="/learn/diffusion/">Diffusion：一张图看懂文生图推理</a>，以及
+    <a href="/learn/pd-disaggregation/">PD 分离</a> 里关于 KV Cache 的部分。
+  </p>
+
+  <h2 id="two-ways">两种生成方式</h2>
+
+  <p>
+    把一段视频想象成一卷胶片。生成它有两种根本不同的思路：
+  </p>
+
+  <div class="compare">
+    <div class="is-diffusion">
+      <small>DIFFUSION · 整段雕刻</small>
+      <strong>先铺满整卷噪声，再一起反复去噪</strong>
+      <p>
+        所有帧同时存在、同时变干净。第 1 帧在去噪时可以参考第 100 帧，所以整体构图、运动和镜头一致性很好。
+        但在最后一步完成之前，一帧都拿不出来。
+      </p>
+    </div>
+    <div class="is-ar">
+      <small>AUTOREGRESSIVE · 逐段续写</small>
+      <strong>生成完一段，再以它为上下文生成下一段</strong>
+      <p>
+        像 LLM 逐个吐 token 一样逐帧（或逐 chunk）往后写。新帧只看过去，不看未来，
+        所以第一段生成好就能立刻播放，理论上可以一直写下去。
+      </p>
+    </div>
+  </div>
+
+  <figure class="figure">
+    <div class="film">
+      <div class="film-row">
+        <span class="film-label">Diffusion</span>
+        <div class="film-strip">
+          {Array.from({ length: 8 }).map(() => <i class="frame noise-mid"></i>)}
+        </div>
+        <span class="film-note">step 1 … 50：8 帧一起变干净</span>
+      </div>
+      <div class="film-row">
+        <span class="film-label">自回归</span>
+        <div class="film-strip">
+          <i class="frame done"></i><i class="frame done"></i><i class="frame done"></i>
+          <i class="frame active"></i>
+          {Array.from({ length: 4 }).map(() => <i class="frame empty"></i>)}
+        </div>
+        <span class="film-note">前 3 帧已播放，正在写第 4 帧</span>
+      </div>
+    </div>
+    <figcaption>图 1　同一时刻两种范式的状态：Diffusion 所有帧处于同一噪声水平；自回归左边已经完成，右边还不存在。</figcaption>
+  </figure>
+
+  <h3>区别的根源：attention mask</h3>
+
+  <p>
+    两种方式在网络结构上可能都是 Transformer（视频 DiT），真正的区别在于 attention
+    允许谁看谁。下面每一格表示“行这一帧能否看到列这一帧”。
+  </p>
+
+  <figure class="figure">
+    <div class="masks">
+      <div>
+        <div class="mask">
+          {Array.from({ length: 36 }).map(() => <i class="on-d"></i>)}
+        </div>
+        <strong>双向（Diffusion）</strong>
+        <p>36 / 36 格都要计算，每帧都看全部帧，包括未来。</p>
+      </div>
+      <div>
+        <div class="mask">
+          {
+            Array.from({ length: 36 }).map((_, i) => {
+              const row = Math.floor(i / 6);
+              const col = i % 6;
+              return <i class={col <= row ? "on-a" : ""}></i>;
+            })
+          }
+        </div>
+        <strong>因果（自回归）</strong>
+        <p>只算下三角。过去帧的 K/V 可以缓存，不必重算。</p>
+      </div>
+      <div>
+        <div class="mask">
+          {
+            Array.from({ length: 36 }).map((_, i) => {
+              const row = Math.floor(i / 6);
+              const col = i % 6;
+              const visible = col === 0 || (col <= row && row - col < 2);
+              return <i class={visible ? (col === 0 ? "sink" : "on-a") : ""}></i>;
+            })
+          }
+        </div>
+        <strong>窗口 + sink（流式）</strong>
+        <p>只看最近几帧和开头“锚点帧”，每帧成本恒定。</p>
+      </div>
+    </div>
+    <figcaption>图 2　三种 attention mask。深色表示需要计算；第三种里左侧浅色列是 attention sink（保留的首帧）。</figcaption>
+  </figure>
+
+  <h2 id="quadratic">为什么视频越长越贵</h2>
+
+  <p>
+    视频 DiT 不是直接处理像素，而是先用 VAE 压缩成 latent，再切成 patch token。以 Wan2.1
+    这类模型的常见配置估算（时间压缩 4×、空间压缩 8×8、patch 2×2，832×480，16 fps）：
+  </p>
+
+  <div class="calc">
+    <div><span>每秒</span><strong>4 个 latent 帧</strong></div>
+    <div><span>每个 latent 帧</span><strong>52 × 30 = 1,560 token</strong></div>
+    <div><span>每秒视频</span><strong>≈ {tokensPerSecond.toLocaleString("en-US")} token</strong></div>
+  </div>
+
+  <p>
+    token 数随时长线性增长：16 秒约 10 万 token，30 秒约 19 万 token。但全注意力要计算<strong>每一对
+    token</strong> 之间的关系，计算量是 token 数的平方：
+  </p>
+
+  <pre><code>attention_cost ∝ N²          # N = token 数 ∝ 视频时长
+
+16s → 30s:  N × 1.9   →   attention × (30/16)² ≈ 3.5
+5s  → 60s:  N × 12    →   attention × 144</code></pre>
+
+  <p>
+    更糟的是，Diffusion 要把这个代价乘上采样步数（例如 50 步），开 CFG 再乘 2。而且整段 latent
+    和激活都要同时驻留显存。这就是为什么主流模型单次生成通常停在 5–10 秒：不是不想更长，而是成本曲线太陡。
+  </p>
+
+  <figure class="figure chart-figure">
+    <div class="chart-head">
+      <strong>注意力计算量随视频时长增长（以 5 秒 = 1 归一化）</strong>
+      <div class="legend">
+        <span><i class="key key-d"></i>全序列 Diffusion ∝ 时长²</span>
+        <span><i class="key key-a"></i>窗口自回归 ∝ 时长</span>
+      </div>
+    </div>
+    <div class="chart-wrap">
+      <svg
+        class="cost-chart"
+        viewBox={`0 0 ${chart.width} ${chart.height}`}
+        role="img"
+        aria-label="全序列 Diffusion 的注意力成本随时长平方增长，60 秒时为 5 秒的 144 倍；窗口自回归线性增长，60 秒时为 12 倍。"
+      >
+        {
+          yTicks.map((t) => (
+            <g>
+              <line class="grid" x1={chart.left} x2={chart.left + plotW} y1={y(t)} y2={y(t)} />
+              <text class="tick" x={chart.left - 10} y={y(t) + 4} text-anchor="end">{t}×</text>
+            </g>
+          ))
+        }
+        {
+          xTicks.map((t) => (
+            <text class="tick" x={x(t)} y={chart.top + plotH + 22} text-anchor="middle">{t}s</text>
+          ))
+        }
+        <line class="axis" x1={chart.left} x2={chart.left + plotW} y1={y(0)} y2={y(0)} />
+        <rect class="band" x={x(16)} y={chart.top} width={x(30) - x(16)} height={plotH} />
+        <text class="band-label" x={(x(16) + x(30)) / 2} y={chart.top + 14} text-anchor="middle">16s → 30s</text>
+        <path class="line line-d" d={linePath("diffusion")} />
+        <path class="line line-a" d={linePath("autoregressive")} />
+        {
+          costRows.map((row) => (
+            <g>
+              <circle class="dot dot-d" cx={x(row.seconds)} cy={y(row.diffusion)} r="4" />
+              <circle class="dot dot-a" cx={x(row.seconds)} cy={y(row.autoregressive)} r="4" />
+            </g>
+          ))
+        }
+        <text class="end-label" x={x(60) + 10} y={y(144) + 4}>Diffusion 144×</text>
+        <text class="end-label" x={x(60) + 10} y={y(12) + 4}>自回归 12×</text>
+        <line class="crosshair" x1="0" x2="0" y1={chart.top} y2={chart.top + plotH} />
+        <rect
+          class="hit"
+          x={chart.left}
+          y={chart.top}
+          width={plotW}
+          height={plotH}
+          tabindex="0"
+          data-left={chart.left}
+          data-width={plotW}
+          data-rows={JSON.stringify(costRows)}
+          data-svg-width={chart.width}
+        />
+      </svg>
+      <div class="tooltip" hidden></div>
+    </div>
+    <details>
+      <summary>查看数据表</summary>
+      <table>
+        <thead>
+          <tr><th>时长</th><th>token 数（估算）</th><th>Diffusion 相对成本</th><th>窗口自回归相对成本</th></tr>
+        </thead>
+        <tbody>
+          {
+            costRows.map((row) => (
+              <tr>
+                <td>{row.seconds}s</td>
+                <td>{row.tokens.toLocaleString("en-US")}</td>
+                <td>{row.diffusion.toFixed(1)}×</td>
+                <td>{row.autoregressive.toFixed(1)}×</td>
+              </tr>
+            ))
+          }
+        </tbody>
+      </table>
+    </details>
+    <figcaption>
+      图 3　只比较 attention 部分的理论增长趋势（MLP 等部分两者都是线性），实际耗时还受稀疏注意力、蒸馏步数和硬件影响。
+    </figcaption>
+  </figure>
+
+  <blockquote>
+    <strong>注意区分：</strong>“平方”指的是全注意力的 token 两两交互，不是 Diffusion 这个算法本身。
+    如果自回归模型保留全部历史 KV、不加窗口，总计算量同样是平方级——只是被摊到了每一帧上。
+    流式模型真正把成本降到线性，靠的是<strong>窗口注意力 + 有界的 KV cache</strong>。
+  </blockquote>
+
+  <h2 id="autoregressive">自回归为什么适合流式</h2>
+
+  <p>流式（streaming）场景要的是：尽快看到第一帧、持续稳定出帧、可以随时改指令、可以无限往下播。自回归天然满足这几点。</p>
+
+  <div class="infra-grid">
+    <div>
+      <small>LATENCY</small>
+      <h3>首帧延迟低</h3>
+      <p>Diffusion 要等整段去噪完才能出帧；自回归第一个 chunk 完成即可播放，延迟与总时长无关。</p>
+    </div>
+    <div>
+      <small>KV CACHE</small>
+      <h3>历史不重算</h3>
+      <p>因果 mask 下过去帧的 K/V 不会再变，可以像 LLM decode 一样缓存复用。</p>
+    </div>
+    <div>
+      <small>MEMORY</small>
+      <h3>显存有上界</h3>
+      <p>滑动窗口只保留最近 W 帧（加少量 sink 帧），峰值显存与视频总长度无关。</p>
+    </div>
+    <div>
+      <small>INTERACTION</small>
+      <h3>可以中途改 prompt</h3>
+      <p>每个 chunk 都重新读条件，用户可以在播放中换指令，这是世界模型和游戏引擎需要的能力。</p>
+    </div>
+  </div>
+
+  <h3>一条流式生成循环</h3>
+
+  <div class="flow">
+    <div class="flow-step">
+      <span class="number">01</span>
+      <div>
+        <small>CONTEXT</small>
+        <h3>读取窗口内的 KV cache</h3>
+        <p>最近 W 帧 + 首帧 sink 的 K/V 已经在显存里，不用重新编码。</p>
+      </div>
+      <span class="shape">W + sink</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step featured">
+      <span class="number">02</span>
+      <div>
+        <small>DENOISE CHUNK</small>
+        <h3>对新 chunk 做少步去噪</h3>
+        <p>新 chunk 从噪声开始，用蒸馏后的 2–4 步去噪到干净，条件是历史 KV + 当前 prompt。</p>
+        <div class="mini-loop">noise chunk <span>→</span> causal DiT × 4 steps <span>→</span> clean chunk</div>
+      </div>
+      <span class="shape">1 chunk</span>
+    </div>
+    <div class="connector">↓</div>
+    <div class="flow-step">
+      <span class="number">03</span>
+      <div>
+        <small>EMIT &amp; ROLL</small>
+        <h3>解码播放，滚动缓存</h3>
+        <p>VAE 解码后立刻推给播放端；新 chunk 的 K/V 写入缓存，最老的一帧（非 sink）被淘汰。</p>
+      </div>
+      <span class="shape">→ 下一轮</span>
+    </div>
+  </div>
+
+  <h2 id="hybrid">现在的流式模型其实是混合体</h2>
+
+  <p>
+    “自回归视频”有两种实现。早期一类把视频离散化成 token，像 LLM 一样逐 token 预测；但离散化会损失细节，
+    token 数也极多。近两年流式视频的主流是另一类：<strong>帧与帧之间自回归，每一帧（chunk）内部仍然用 Diffusion 去噪</strong>。
+  </p>
+
+  <figure class="figure">
+    <div class="noise-levels">
+      <div class="nl-row">
+        <span class="nl-label">全序列 Diffusion</span>
+        <div class="nl-cells">
+          {[0.6, 0.6, 0.6, 0.6, 0.6, 0.6].map((n) => <i style={`--n:${n}`}></i>)}
+        </div>
+        <span class="nl-note">所有帧同一噪声</span>
+      </div>
+      <div class="nl-row">
+        <span class="nl-label">逐帧自回归（CausVid / Self Forcing）</span>
+        <div class="nl-cells">
+          {[0, 0, 0, 0.6, 1, 1].map((n) => <i style={`--n:${n}`} class={n === 1 ? "blank" : ""}></i>)}
+        </div>
+        <span class="nl-note">过去干净，当前去噪，未来不存在</span>
+      </div>
+      <div class="nl-row">
+        <span class="nl-label">Diffusion Forcing / Rolling Forcing</span>
+        <div class="nl-cells">
+          {[0, 0, 0.2, 0.45, 0.7, 0.95].map((n) => <i style={`--n:${n}`}></i>)}
+        </div>
+        <span class="nl-note">噪声随时间递增，一起往前滚</span>
+      </div>
+    </div>
+    <figcaption>图 4　每格是一帧，颜色越浅噪声越大。混合路线的核心是：允许每帧有自己的噪声水平。</figcaption>
+  </figure>
+
+  <p>这条路线的演进脉络大致是：</p>
+
+  <ol>
+    <li>
+      <strong>Diffusion Forcing（2024）</strong>提出每个 token 可以有独立的噪声水平，让因果模型也能用扩散方式训练，
+      并能滚动生成超过训练长度的序列。
+    </li>
+    <li>
+      <strong>CausVid（2024）</strong>把预训练的双向 DiT 改造成因果模型，再用 DMD 把 50 步蒸馏到 4 步，
+      靠 KV cache 在单卡上做到 9.4 FPS 流式生成。双向模型当老师，因果模型当学生。
+    </li>
+    <li>
+      <strong>Self Forcing（2025）</strong>指出训练时用真值帧做上下文、推理时却用自己生成的帧，会造成
+      <em>exposure bias</em>；于是训练时就做自回归 rollout，用自己的输出做上下文，实现单卡亚秒级延迟。
+    </li>
+    <li>
+      <strong>LongLive / Rolling Forcing / Self-Forcing++（2025）</strong>把时长从几秒推到几分钟：
+      用窗口注意力 + attention sink 保持长程一致性，用 KV recache 支持中途换 prompt，用教师纠正学生自己生成的长视频来压住误差累积。
+    </li>
+  </ol>
+
+  <p>
+    可以看到一个有意思的分工：<strong>Diffusion 模型负责“懂得画好”，自回归结构负责“画得快、画得长”</strong>。
+    Wan 这类双向 Diffusion 模型经常就是这些流式模型的蒸馏教师。
+  </p>
+
+  <h2 id="tradeoffs">两条路线各自的代价</h2>
+
+  <div class="tradeoff">
+    <table>
+      <thead>
+        <tr><th></th><th>全序列 Diffusion</th><th>自回归（含混合）</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>生成单位</td><td>整段视频</td><td>一帧 / 一个 chunk</td></tr>
+        <tr><td>Attention</td><td>双向，看未来</td><td>因果，只看过去</td></tr>
+        <tr><td>时长增长代价</td><td>平方增长</td><td>线性增长（有窗口时）</td></tr>
+        <tr><td>首帧延迟</td><td>等整段完成</td><td>一个 chunk 后即可播放</td></tr>
+        <tr><td>显存峰值</td><td>随时长增长</td><td>窗口固定则恒定</td></tr>
+        <tr><td>全局一致性</td><td>强：可以“回头改”</td><td>弱：写过的帧改不了</td></tr>
+        <tr><td>主要风险</td><td>成本墙、时长上限</td><td>误差累积、漂移、过曝</td></tr>
+        <tr><td>适合场景</td><td>高质量短片、广告、离线渲染</td><td>直播、交互、世界模型、游戏</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>自回归最大的问题：误差累积</h3>
+
+  <p>
+    每一帧都建立在前一帧之上。前面一点小瑕疵会被当作“事实”继续往下传，几十秒后画面可能漂色、过曝、
+    人物变形。这也是 2025 年大部分论文在解决的问题：Self Forcing 让训练和推理条件一致，Rolling Forcing
+    让窗口内几帧联合去噪以放松严格因果，FramePack 引入抗漂移采样顺序，Self-Forcing++ 用教师纠正长序列。
+  </p>
+
+  <h3>Diffusion 也在想办法变长</h3>
+
+  <p>
+    另一边，Diffusion 路线在降低平方项：<strong>Radial Attention</strong> 观察到注意力随时空距离衰减，
+    用 O(n log n) 的稀疏 mask 替代全注意力，让现有模型生成长度提升到 4 倍；
+    <strong>SkyReels-V2</strong> 则直接在大模型上引入 Diffusion Forcing 来做长视频。两条路线正在相互靠拢。
+  </p>
+
+  <h2 id="papers">近两年关键论文</h2>
+
+  <p>按时间排列，标签表示它主要属于哪条路线。所有链接指向 arXiv。</p>
+
+  <div class="papers">
+    {
+      papers.map((paper) => (
+        <a class="paper" href={`https://arxiv.org/abs/${paper.id}`} target="_blank" rel="noopener">
+          <span class="paper-date">{paper.date}</span>
+          <span class:list={["paper-route", { "route-d": paper.route === "Diffusion", "route-a": paper.route === "自回归", "route-h": paper.route === "混合" }]}>
+            {paper.route}
+          </span>
+          <strong>{paper.name}</strong>
+          <p>{paper.point}</p>
+          <code>arXiv:{paper.id}</code>
+        </a>
+      ))
+    }
+  </div>
+
+  <h2 id="map">一张知识图</h2>
+
+  <figure class="figure map-figure">
+    <a href="/images/ar-vs-diffusion-map.svg" target="_blank" rel="noopener">
+      <img
+        src="/images/ar-vs-diffusion-map.svg"
+        alt="自回归与 Diffusion 对比知识图：左侧 Diffusion 双向注意力、成本平方增长、整段完成才出帧、全局一致性强；右侧自回归因果注意力、KV cache、成本线性、低首帧延迟、存在误差累积；底部两者融合为帧间自回归加帧内少步扩散。"
+        loading="lazy"
+      />
+    </a>
+    <figcaption>图 5　自回归 vs Diffusion 知识图（点击查看原图，可直接下载 SVG）。</figcaption>
+  </figure>
+
+  <h2 id="next">学完应该记住什么</h2>
+
+  <ol>
+    <li>Diffusion 一次性对整段视频去噪，所有帧双向可见，质量和一致性好。</li>
+    <li>视频 token 数随时长线性增长，全注意力代价随 token 数平方增长：16s → 30s 约贵 3.5 倍。</li>
+    <li>自回归只看过去，可以缓存 KV、边生成边播放；加上窗口注意力后成本随时长线性增长、显存有上界。</li>
+    <li>当前流式视频模型大多是“帧间自回归 + 帧内少步扩散”，并从双向 Diffusion 教师蒸馏而来。</li>
+    <li>自回归的核心难题是误差累积；Diffusion 的核心难题是长度成本墙。两条路线正在互相借鉴。</li>
+  </ol>
+
+  <div class="next-card">
+    <span>下一篇 · 02</span>
+    <h3>KV Cache 在 LLM 服务里是怎么被调度的</h3>
+    <p>流式视频的 KV cache 和 LLM decode 是同一件事。接着看 Prefill、Decode 为什么要分开部署。</p>
+    <a href="/learn/pd-disaggregation/">继续：PD 分离 →</a>
+  </div>
+</ArticleLayout>
+
+<script>
+  const hit = document.querySelector<SVGRectElement>(".cost-chart .hit");
+  const svg = hit?.ownerSVGElement;
+  const crosshair = svg?.querySelector<SVGLineElement>(".crosshair");
+  const tooltip = document.querySelector<HTMLDivElement>(".chart-wrap .tooltip");
+
+  if (hit && svg && crosshair && tooltip) {
+    const rows: { seconds: number; tokens: number; diffusion: number; autoregressive: number }[] =
+      JSON.parse(hit.dataset.rows ?? "[]");
+    const left = Number(hit.dataset.left);
+    const width = Number(hit.dataset.width);
+    const svgWidth = Number(hit.dataset.svgWidth);
+    let index = 0;
+
+    const render = (row: (typeof rows)[number]) => {
+      const cx = left + (row.seconds / 60) * width;
+      crosshair.setAttribute("x1", String(cx));
+      crosshair.setAttribute("x2", String(cx));
+      crosshair.style.opacity = "1";
+
+      tooltip.replaceChildren();
+      const title = document.createElement("small");
+      title.textContent = `${row.seconds} 秒 · ≈ ${row.tokens.toLocaleString("en-US")} token`;
+      tooltip.append(title);
+      for (const [cls, label, value] of [
+        ["key-d", "Diffusion", row.diffusion],
+        ["key-a", "自回归", row.autoregressive],
+      ] as const) {
+        const line = document.createElement("div");
+        const key = document.createElement("i");
+        key.className = `key ${cls}`;
+        const strong = document.createElement("strong");
+        strong.textContent = `${value.toFixed(1)}×`;
+        const name = document.createElement("span");
+        name.textContent = label;
+        line.append(key, strong, name);
+        tooltip.append(line);
+      }
+      tooltip.hidden = false;
+      const pct = cx / svgWidth;
+      tooltip.style.left = `${pct * 100}%`;
+      tooltip.style.transform = pct > 0.6 ? "translateX(calc(-100% - 12px))" : "translateX(12px)";
+    };
+
+    const hide = () => {
+      tooltip.hidden = true;
+      crosshair.style.opacity = "0";
+    };
+
+    hit.addEventListener("pointermove", (event) => {
+      const box = svg.getBoundingClientRect();
+      const svgX = ((event.clientX - box.left) / box.width) * svgWidth;
+      const seconds = ((svgX - left) / width) * 60;
+      index = rows.reduce(
+        (best, row, i) => (Math.abs(row.seconds - seconds) < Math.abs(rows[best].seconds - seconds) ? i : best),
+        0,
+      );
+      render(rows[index]);
+    });
+    hit.addEventListener("pointerleave", hide);
+    hit.addEventListener("focus", () => render(rows[index]));
+    hit.addEventListener("blur", hide);
+    hit.addEventListener("keydown", (event) => {
+      if (event.key === "ArrowRight") index = Math.min(rows.length - 1, index + 1);
+      else if (event.key === "ArrowLeft") index = Math.max(0, index - 1);
+      else return;
+      event.preventDefault();
+      render(rows[index]);
+    });
+  }
+</script>
+
+<style>
+  .takeaway,
+  .next-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway span,
+  .next-card > span {
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.22rem;
+    line-height: 1.6;
+  }
+
+  .prereq {
+    color: var(--ink-faint);
+    font-size: 0.86rem;
+  }
+
+  /* 两条路线的颜色：Diffusion 青、 自回归 橙（已通过色盲与对比度校验） */
+  .figure,
+  .compare,
+  .infra-grid,
+  .papers,
+  .tradeoff {
+    --c-d: #0d9488;
+    --c-a: #c2571f;
+  }
+
+  .compare,
+  .infra-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 26px 0;
+  }
+
+  .compare > div,
+  .infra-grid > div {
+    padding: 18px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: rgba(255, 253, 248, 0.72);
+  }
+
+  .compare > .is-diffusion {
+    border-top: 3px solid var(--c-d);
+  }
+
+  .compare > .is-ar {
+    border-top: 3px solid var(--c-a);
+  }
+
+  .compare small,
+  .infra-grid small,
+  .flow-step small {
+    color: var(--accent-dark);
+    font-size: 0.65rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+  }
+
+  .compare strong {
+    display: block;
+    margin-top: 10px;
+    line-height: 1.4;
+  }
+
+  .compare p,
+  .infra-grid p {
+    margin-bottom: 0;
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  .infra-grid h3 {
+    margin: 7px 0 0;
+  }
+
+  .figure {
+    margin: 28px 0;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .figure figcaption {
+    margin-top: 14px;
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  /* 图 1：胶片 */
+  .film {
+    display: grid;
+    gap: 14px;
+  }
+
+  .film-row {
+    display: grid;
+    grid-template-columns: 72px 1fr;
+    gap: 4px 12px;
+    align-items: center;
+  }
+
+  .film-label {
+    font-size: 0.8rem;
+    font-weight: 800;
+  }
+
+  .film-strip {
+    display: grid;
+    grid-template-columns: repeat(8, 1fr);
+    gap: 2px;
+    padding: 6px;
+    border-radius: 6px;
+    background: var(--code);
+  }
+
+  .film-note {
+    grid-column: 2;
+    color: var(--ink-faint);
+    font-size: 0.72rem;
+  }
+
+  .frame {
+    aspect-ratio: 16 / 10;
+    border-radius: 3px;
+  }
+
+  .frame.noise-mid {
+    background:
+      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.35) 0 2px, transparent 2px 5px),
+      color-mix(in srgb, var(--c-d) 55%, #ffffff);
+  }
+
+  .frame.done {
+    background: var(--c-a);
+  }
+
+  .frame.active {
+    background:
+      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.45) 0 2px, transparent 2px 5px),
+      color-mix(in srgb, var(--c-a) 55%, #ffffff);
+    outline: 2px solid #ffffff;
+  }
+
+  .frame.empty {
+    border: 1px dashed rgba(255, 255, 255, 0.3);
+  }
+
+  /* 图 2：attention mask */
+  .masks {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+
+  .masks strong {
+    display: block;
+    margin-top: 10px;
+    font-size: 0.86rem;
+  }
+
+  .masks p {
+    margin: 4px 0 0;
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+  }
+
+  .mask {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 2px;
+    max-width: 150px;
+  }
+
+  .mask i {
+    aspect-ratio: 1;
+    border-radius: 2px;
+    background: var(--paper-muted);
+  }
+
+  .mask i.on-d {
+    background: var(--c-d);
+  }
+
+  .mask i.on-a {
+    background: var(--c-a);
+  }
+
+  .mask i.sink {
+    background: color-mix(in srgb, var(--c-a) 45%, #ffffff);
+  }
+
+  /* 估算条 */
+  .calc {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 20px 0;
+  }
+
+  .calc > div {
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    background: var(--paper-muted);
+  }
+
+  .calc span {
+    display: block;
+    color: var(--ink-faint);
+    font-size: 0.72rem;
+  }
+
+  .calc strong {
+    font-size: 0.95rem;
+  }
+
+  /* 图 3：成本曲线 */
+  .chart-head {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 10px;
+    font-size: 0.86rem;
+  }
+
+  .legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    color: var(--ink-soft);
+    font-size: 0.76rem;
+  }
+
+  .legend span {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .key {
+    display: inline-block;
+    width: 14px;
+    height: 2px;
+    border-radius: 2px;
+  }
+
+  .key-d {
+    background: var(--c-d);
+  }
+
+  .key-a {
+    background: var(--c-a);
+  }
+
+  .chart-wrap {
+    position: relative;
+  }
+
+  .cost-chart {
+    display: block;
+    width: 100%;
+    height: auto;
+    overflow: visible;
+  }
+
+  .cost-chart .grid {
+    stroke: var(--line);
+    stroke-width: 1;
+    stroke-dasharray: 2 4;
+  }
+
+  .cost-chart .axis {
+    stroke: var(--ink-faint);
+    stroke-width: 1;
+  }
+
+  .cost-chart .tick,
+  .cost-chart .band-label {
+    fill: var(--ink-faint);
+    font-size: 11px;
+  }
+
+  .cost-chart .end-label {
+    fill: var(--ink-soft);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .cost-chart .band {
+    fill: var(--warm-soft);
+    opacity: 0.6;
+  }
+
+  .cost-chart .line {
+    fill: none;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .cost-chart .line-d {
+    stroke: var(--c-d);
+  }
+
+  .cost-chart .line-a {
+    stroke: var(--c-a);
+  }
+
+  .cost-chart .dot {
+    stroke: var(--paper-strong);
+    stroke-width: 2;
+  }
+
+  .cost-chart .dot-d {
+    fill: var(--c-d);
+  }
+
+  .cost-chart .dot-a {
+    fill: var(--c-a);
+  }
+
+  .cost-chart .crosshair {
+    stroke: var(--ink-faint);
+    stroke-width: 1;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .cost-chart .hit {
+    fill: transparent;
+    cursor: crosshair;
+    outline: none;
+  }
+
+  .tooltip {
+    position: absolute;
+    top: 24px;
+    min-width: 150px;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--paper-strong);
+    box-shadow: var(--shadow);
+    font-size: 0.76rem;
+    pointer-events: none;
+  }
+
+  .tooltip small {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--ink-faint);
+  }
+
+  .tooltip div {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .tooltip strong {
+    min-width: 46px;
+    color: var(--ink);
+  }
+
+  .tooltip span {
+    color: var(--ink-soft);
+  }
+
+  .chart-figure details {
+    margin-top: 12px;
+    font-size: 0.8rem;
+  }
+
+  .chart-figure summary {
+    color: var(--accent-dark);
+    cursor: pointer;
+  }
+
+  .tradeoff table,
+  .chart-figure table {
+    display: table;
+    width: 100%;
+    margin-top: 10px;
+    border-collapse: collapse;
+    font-size: 0.82rem;
+  }
+
+  th,
+  td {
+    padding: 8px 10px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+
+  th {
+    color: var(--ink-faint);
+    font-weight: 700;
+  }
+
+  .tradeoff {
+    margin: 24px 0;
+    overflow-x: auto;
+  }
+
+  .tradeoff th:nth-child(2) {
+    color: var(--c-d);
+  }
+
+  .tradeoff th:nth-child(3) {
+    color: var(--c-a);
+  }
+
+  .tradeoff td:first-child {
+    color: var(--ink-faint);
+    white-space: nowrap;
+  }
+
+  /* 流程 */
+  .flow {
+    margin: 28px 0;
+  }
+
+  .flow-step {
+    display: grid;
+    grid-template-columns: 48px 1fr auto;
+    gap: 16px;
+    align-items: start;
+    padding: 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .flow-step.featured {
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+
+  .number {
+    color: var(--accent);
+    font-family: Georgia, serif;
+    font-size: 1.2rem;
+    font-style: italic;
+  }
+
+  .flow-step h3 {
+    margin: 4px 0 6px;
+  }
+
+  .flow-step p {
+    margin: 0;
+    color: var(--ink-soft);
+    font-size: 0.88rem;
+  }
+
+  .shape {
+    padding: 5px 8px;
+    border-radius: 999px;
+    color: var(--ink-faint);
+    background: var(--paper-muted);
+    font-family: ui-monospace, monospace;
+    font-size: 0.66rem;
+    white-space: nowrap;
+  }
+
+  .connector {
+    height: 28px;
+    color: var(--ink-faint);
+    text-align: center;
+  }
+
+  .mini-loop {
+    margin-top: 12px;
+    padding: 9px;
+    border: 1px dashed rgba(15, 118, 110, 0.4);
+    border-radius: 8px;
+    color: var(--accent-dark);
+    font-family: ui-monospace, monospace;
+    font-size: 0.68rem;
+  }
+
+  .mini-loop span {
+    padding-inline: 3px;
+  }
+
+  /* 图 4：噪声水平 */
+  .noise-levels {
+    display: grid;
+    gap: 14px;
+  }
+
+  .nl-row {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 4px 14px;
+    align-items: center;
+  }
+
+  .nl-label {
+    font-size: 0.78rem;
+    font-weight: 800;
+  }
+
+  .nl-cells {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 2px;
+  }
+
+  .nl-cells i {
+    height: 28px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--accent-dark) calc((1 - var(--n)) * 100%), var(--paper-muted));
+  }
+
+  .nl-cells i.blank {
+    border: 1px dashed var(--line);
+    background: transparent;
+  }
+
+  .nl-note {
+    grid-column: 2;
+    color: var(--ink-faint);
+    font-size: 0.72rem;
+  }
+
+  /* 论文列表 */
+  .papers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+    margin: 24px 0;
+  }
+
+  .paper {
+    display: block;
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper-strong);
+    color: inherit;
+    text-decoration: none;
+    transition: border-color 0.15s;
+  }
+
+  .paper:hover,
+  .paper:focus-visible {
+    border-color: var(--accent);
+  }
+
+  .paper-date {
+    color: var(--ink-faint);
+    font-family: ui-monospace, monospace;
+    font-size: 0.7rem;
+  }
+
+  .paper-route {
+    margin-left: 8px;
+    padding: 2px 8px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+    font-size: 0.66rem;
+    font-weight: 800;
+  }
+
+  .route-d {
+    color: var(--accent-dark);
+  }
+
+  .route-a {
+    color: var(--warm);
+  }
+
+  .route-h {
+    color: var(--ink-soft);
+  }
+
+  .paper strong {
+    display: block;
+    margin-top: 8px;
+  }
+
+  .paper p {
+    margin: 6px 0 8px;
+    color: var(--ink-soft);
+    font-size: 0.82rem;
+  }
+
+  .paper code {
+    color: var(--ink-faint);
+    font-size: 0.7rem;
+  }
+
+  .map-figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+
+  .next-card {
+    margin-top: 48px;
+    background: var(--warm-soft);
+  }
+
+  .next-card h3 {
+    margin-top: 10px;
+  }
+
+  .next-card a {
+    display: inline-flex;
+    margin-top: 8px;
+    color: var(--warm);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .compare,
+    .infra-grid,
+    .papers,
+    .calc,
+    .masks {
+      grid-template-columns: 1fr;
+    }
+
+    .flow-step {
+      grid-template-columns: 40px 1fr;
+    }
+
+    .shape {
+      grid-column: 2;
+    }
+
+    .nl-row,
+    .film-row {
+      grid-template-columns: 1fr;
+    }
+
+    .nl-note,
+    .film-note {
+      grid-column: 1;
+    }
+  }
+</style>

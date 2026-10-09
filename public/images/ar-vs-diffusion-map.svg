@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 820" width="1200" height="820" font-family="-apple-system, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif">
+  <title>自回归 vs Diffusion 知识图</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" fill="#7a827e"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="820" fill="#f5f0e6"/>
+
+  <!-- 标题 -->
+  <text x="600" y="52" text-anchor="middle" font-size="30" font-weight="800" fill="#18201d">自回归 vs Diffusion：视频生成的两条路线</text>
+  <text x="600" y="84" text-anchor="middle" font-size="15" fill="#4f5a55">区别的根源是 attention 能看到谁：看全部帧，还是只看过去</text>
+
+  <!-- 中心问题 -->
+  <rect x="470" y="110" width="260" height="56" rx="28" fill="#18201d"/>
+  <text x="600" y="145" text-anchor="middle" font-size="18" font-weight="700" fill="#fffdf8">怎样生成一段视频？</text>
+  <path d="M500,166 C420,190 340,190 300,206" fill="none" stroke="#7a827e" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M700,166 C780,190 860,190 900,206" fill="none" stroke="#7a827e" stroke-width="2" marker-end="url(#arrow)"/>
+
+  <!-- Diffusion 列 -->
+  <rect x="40" y="210" width="520" height="430" rx="20" fill="#fffdf8" stroke="#0d9488" stroke-width="2"/>
+  <rect x="40" y="210" width="520" height="62" rx="20" fill="#0d9488"/>
+  <rect x="40" y="250" width="520" height="22" fill="#0d9488"/>
+  <text x="300" y="250" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">Diffusion · 整段雕刻</text>
+
+  <!-- 双向 mask 小图 -->
+  <g transform="translate(70,296)">
+    <rect width="20" height="20" rx="2" fill="#0d9488"/><rect x="22" width="20" height="20" rx="2" fill="#0d9488"/><rect x="44" width="20" height="20" rx="2" fill="#0d9488"/><rect x="66" width="20" height="20" rx="2" fill="#0d9488"/>
+    <rect y="22" width="20" height="20" rx="2" fill="#0d9488"/><rect x="22" y="22" width="20" height="20" rx="2" fill="#0d9488"/><rect x="44" y="22" width="20" height="20" rx="2" fill="#0d9488"/><rect x="66" y="22" width="20" height="20" rx="2" fill="#0d9488"/>
+    <rect y="44" width="20" height="20" rx="2" fill="#0d9488"/><rect x="22" y="44" width="20" height="20" rx="2" fill="#0d9488"/><rect x="44" y="44" width="20" height="20" rx="2" fill="#0d9488"/><rect x="66" y="44" width="20" height="20" rx="2" fill="#0d9488"/>
+    <rect y="66" width="20" height="20" rx="2" fill="#0d9488"/><rect x="22" y="66" width="20" height="20" rx="2" fill="#0d9488"/><rect x="44" y="66" width="20" height="20" rx="2" fill="#0d9488"/><rect x="66" y="66" width="20" height="20" rx="2" fill="#0d9488"/>
+  </g>
+  <text x="180" y="314" font-size="16" font-weight="700" fill="#18201d">双向 attention</text>
+  <text x="180" y="338" font-size="14" fill="#4f5a55">每帧看所有帧，包括未来</text>
+  <text x="180" y="362" font-size="14" fill="#4f5a55">所有帧同一噪声水平，一起去噪</text>
+
+  <g font-size="15" fill="#18201d">
+    <text x="70" y="420"><tspan font-weight="800" fill="#0b5d57">成本</tspan>　attention ∝ N²，时长翻倍 → 约 4 倍</text>
+    <text x="70" y="456"><tspan font-weight="800" fill="#0b5d57">延迟</tspan>　整段去噪完成才能看到第一帧</text>
+    <text x="70" y="492"><tspan font-weight="800" fill="#0b5d57">显存</tspan>　整段 latent 同时驻留，随时长增长</text>
+    <text x="70" y="528"><tspan font-weight="800" fill="#0b5d57">优势</tspan>　全局一致性强，构图和运动更稳</text>
+    <text x="70" y="564"><tspan font-weight="800" fill="#0b5d57">难点</tspan>　成本墙：单次常停在 5–10 秒</text>
+  </g>
+  <text x="70" y="612" font-size="13" fill="#7a827e">代表：Wan · HunyuanVideo · Step-Video · Radial Attention</text>
+
+  <!-- 自回归 列 -->
+  <rect x="640" y="210" width="520" height="430" rx="20" fill="#fffdf8" stroke="#c2571f" stroke-width="2"/>
+  <rect x="640" y="210" width="520" height="62" rx="20" fill="#c2571f"/>
+  <rect x="640" y="250" width="520" height="22" fill="#c2571f"/>
+  <text x="900" y="250" text-anchor="middle" font-size="22" font-weight="800" fill="#ffffff">自回归 · 逐段续写</text>
+
+  <!-- 因果 mask 小图 -->
+  <g transform="translate(670,296)">
+    <rect width="20" height="20" rx="2" fill="#c2571f"/><rect x="22" width="20" height="20" rx="2" fill="#ebe4d7"/><rect x="44" width="20" height="20" rx="2" fill="#ebe4d7"/><rect x="66" width="20" height="20" rx="2" fill="#ebe4d7"/>
+    <rect y="22" width="20" height="20" rx="2" fill="#c2571f"/><rect x="22" y="22" width="20" height="20" rx="2" fill="#c2571f"/><rect x="44" y="22" width="20" height="20" rx="2" fill="#ebe4d7"/><rect x="66" y="22" width="20" height="20" rx="2" fill="#ebe4d7"/>
+    <rect y="44" width="20" height="20" rx="2" fill="#c2571f"/><rect x="22" y="44" width="20" height="20" rx="2" fill="#c2571f"/><rect x="44" y="44" width="20" height="20" rx="2" fill="#c2571f"/><rect x="66" y="44" width="20" height="20" rx="2" fill="#ebe4d7"/>
+    <rect y="66" width="20" height="20" rx="2" fill="#c2571f"/><rect x="22" y="66" width="20" height="20" rx="2" fill="#c2571f"/><rect x="44" y="66" width="20" height="20" rx="2" fill="#c2571f"/><rect x="66" y="66" width="20" height="20" rx="2" fill="#c2571f"/>
+  </g>
+  <text x="780" y="314" font-size="16" font-weight="700" fill="#18201d">因果 attention</text>
+  <text x="780" y="338" font-size="14" fill="#4f5a55">新帧只看过去，过去的 KV 可缓存</text>
+  <text x="780" y="362" font-size="14" fill="#4f5a55">一帧 / 一个 chunk 地往后生成</text>
+
+  <g font-size="15" fill="#18201d">
+    <text x="670" y="420"><tspan font-weight="800" fill="#9a4518">成本</tspan>　窗口注意力下 ∝ N，时长翻倍 → 2 倍</text>
+    <text x="670" y="456"><tspan font-weight="800" fill="#9a4518">延迟</tspan>　第一个 chunk 完成即可播放</text>
+    <text x="670" y="492"><tspan font-weight="800" fill="#9a4518">显存</tspan>　滑动窗口 + sink，峰值恒定</text>
+    <text x="670" y="528"><tspan font-weight="800" fill="#9a4518">优势</tspan>　流式、可无限续写、可中途换 prompt</text>
+    <text x="670" y="564"><tspan font-weight="800" fill="#9a4518">难点</tspan>　误差累积：漂色、过曝、形变</text>
+  </g>
+  <text x="670" y="612" font-size="13" fill="#7a827e">代表：CausVid · Self Forcing · MAGI-1 · LongLive · Self-Forcing++</text>
+
+  <!-- 中间 VS -->
+  <circle cx="600" cy="425" r="30" fill="#18201d"/>
+  <text x="600" y="432" text-anchor="middle" font-size="18" font-weight="800" fill="#fffdf8">VS</text>
+
+  <!-- 融合 -->
+  <path d="M300,640 C300,670 420,680 470,690" fill="none" stroke="#0d9488" stroke-width="2" marker-end="url(#arrow)"/>
+  <path d="M900,640 C900,670 780,680 730,690" fill="none" stroke="#c2571f" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="290" y="670" text-anchor="end" font-size="13" fill="#0b5d57">提供画质：作为蒸馏教师</text>
+  <text x="910" y="670" font-size="13" fill="#9a4518">提供结构：因果 + KV cache</text>
+
+  <rect x="180" y="694" width="840" height="100" rx="20" fill="#18201d"/>
+  <text x="600" y="730" text-anchor="middle" font-size="20" font-weight="800" fill="#fffdf8">当前流式主流 = 帧间自回归 + 帧内少步扩散</text>
+  <text x="600" y="760" text-anchor="middle" font-size="14" fill="#d9d0c1">Diffusion Forcing（每帧独立噪声）→ CausVid（双向教师蒸馏到 4 步）→ Self Forcing（训练即 rollout）</text>
+  <text x="600" y="782" text-anchor="middle" font-size="14" fill="#d9d0c1">→ LongLive / Rolling Forcing / Self-Forcing++（窗口 + sink，分钟级实时）</text>
+</svg>
