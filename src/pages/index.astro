@@ -51,11 +51,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     <div class="section-heading">
       <div>
         <p class="eyebrow">Start here</p>
-        <h2 class="section-title">前两篇，从推理开始。</h2>
+        <h2 class="section-title">从推理走到服务系统。</h2>
       </div>
       <p>
-        第一篇看清图像如何从噪声中生成；第二篇进入 LLM
-        服务系统，理解为什么要把 Prefill 和 Decode 拆开。
+        先看清图像如何从噪声中生成，再进入 LLM 服务系统：理解 PD 分离，
+        以及 UMBP 如何用 NVMe 保留 KV Cache、减少重复计算。
       </p>
     </div>
 
@@ -74,6 +74,13 @@ import BaseLayout from "../layouts/BaseLayout.astro";
         description="理解 Prefill、Decode、KV Cache、TTFT 与 TPOT，并走到生产调度、网络和成本取舍。"
         tags={["LLM Serving", "KV Cache", "SLO", "RDMA"]}
         accent="warm"
+      />
+      <LessonCard
+        href="/learn/umbp/"
+        chapter="02·B · KV CACHE"
+        title="UMBP：把 KV Cache 留在 NVMe，为什么能加速推理"
+        description="从长会话的重复 Prefill 出发，理解分层缓存、透明卸载、异步恢复与 NVMe 性能边界。"
+        tags={["KV Cache", "NVMe", "AMD MoRI", "vLLM"]}
       />
     </div>
   </section>

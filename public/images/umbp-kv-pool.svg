@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="970" viewBox="0 0 1000 970" role="img" aria-labelledby="title desc">
+  <title id="title">UMBP：保存 KV，恢复后继续推理</title>
+  <desc id="desc">请求先查询 GPU 前缀缓存。命中则直接复用；未命中则查询 UMBP。UMBP 命中的 KV 经 DRAM staging 恢复到 GPU HBM，未命中则重新执行 Prefill，并异步保存新增 KV。两条路径最终都在 GPU 中处理新增输入并 Decode。UMBP 的 DRAM、NVMe 和远端存储是可选部署位置，不代表每次请求必须依次经过所有层。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#0f766e"/></marker>
+    <marker id="warm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#bb5a2a"/></marker>
+    <style>
+      text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}
+      .heading{font-size:30px;font-weight:750}
+      .label{font-size:25px;font-weight:700}
+      .detail{font-size:21px;fill:#4f5a55}
+      .note{font-size:22px;fill:#4f5a55}
+      .route{font-size:22px;fill:#0b5d57;font-weight:650}
+      .warm{fill:#a34b23}
+      .flow{fill:none;stroke:#0f766e;stroke-width:3;stroke-linejoin:round;marker-end:url(#arrow)}
+      .save{fill:none;stroke:#bb5a2a;stroke-width:3;stroke-dasharray:8 7;stroke-linejoin:round;marker-end:url(#warm-arrow)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="968" rx="24" fill="#fffdf8" stroke="#d9d0c1" stroke-width="2"/>
+  <text x="40" y="52" class="heading">UMBP · 缓存恢复的数据路径</text>
+  <text x="40" y="86" class="note">复用已计算的前缀，减少重复 Prefill</text>
+
+  <rect x="350" y="120" width="300" height="68" rx="14" fill="#f5f0e6" stroke="#d9d0c1"/>
+  <text x="500" y="163" text-anchor="middle" class="label">新请求</text>
+  <path d="M500 188V238" class="flow"/>
+
+  <rect x="350" y="240" width="300" height="90" rx="16" fill="#dcece7" stroke="#0f766e" stroke-width="2"/>
+  <text x="500" y="278" text-anchor="middle" class="label">GPU 前缀缓存</text>
+  <text x="500" y="310" text-anchor="middle" class="detail">已有 KV 是否仍在 HBM？</text>
+  <path d="M500 330V408" class="flow"/>
+  <text x="519" y="374" class="route">未命中</text>
+  <path d="M350 285H110V825H348" class="flow"/>
+  <rect x="51" y="521" width="118" height="92" rx="12" fill="#fffdf8"/>
+  <text x="110" y="554" text-anchor="middle" class="route">命中</text>
+  <text x="110" y="589" text-anchor="middle" class="route">直接复用</text>
+
+  <rect x="350" y="410" width="300" height="100" rx="16" fill="#f5f0e6" stroke="#0f766e" stroke-width="2"/>
+  <text x="500" y="449" text-anchor="middle" class="label">查询 UMBP</text>
+  <text x="500" y="484" text-anchor="middle" class="detail">按 KV 块定位缓存副本</text>
+  <path d="M500 510V598" class="flow"/>
+  <text x="519" y="558" class="route">池命中</text>
+  <path d="M650 475H845V598" class="flow"/>
+  <text x="733" y="514" class="route">池未命中</text>
+
+  <rect x="350" y="600" width="300" height="90" rx="16" fill="#dcece7" stroke="#0f766e"/>
+  <text x="500" y="638" text-anchor="middle" class="label">恢复到 GPU HBM</text>
+  <text x="500" y="671" text-anchor="middle" class="detail">SSD 路径经 DRAM staging</text>
+  <path d="M500 690V778" class="flow"/>
+
+  <rect x="735" y="600" width="220" height="90" rx="16" fill="#f3e2d5" stroke="#bb5a2a"/>
+  <text x="845" y="638" text-anchor="middle" class="label">重新 Prefill</text>
+  <text x="845" y="671" text-anchor="middle" class="detail">计算缺失前缀的 KV</text>
+  <path d="M845 690V825H652" class="flow"/>
+  <path d="M955 645H978V435H652" class="save"/>
+  <text x="813" y="415" text-anchor="middle" class="route warm">异步保存新 KV</text>
+
+  <rect x="350" y="780" width="300" height="90" rx="16" fill="#0b5d57"/>
+  <text x="500" y="819" text-anchor="middle" class="label" style="fill:#fffdf8">继续推理</text>
+  <text x="500" y="852" text-anchor="middle" class="detail" style="fill:#dcece7">处理新增输入 · Decode</text>
+
+  <path d="M40 897H960" stroke="#d9d0c1"/>
+  <text x="40" y="928" class="note">池的位置可选：DRAM / NVMe / 远端 RDMA；不必逐层经过。</text>
+  <text x="40" y="956" class="note">所需 KV 恢复到 HBM 后使用；NVMe 不替代活动 KV 的显存。</text>
+</svg>
