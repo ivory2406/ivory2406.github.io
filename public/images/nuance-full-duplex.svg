@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="900" viewBox="0 0 1000 900" role="img" aria-labelledby="title desc">
+  <title id="title">Nuance Nuplex 全双工功能架构</title>
+  <desc id="desc">用户通过客户端连续上传音视频并接收语音和角色画面。客户端使用短期会话token加入LiveKit房间，Nuance Live提供全双工交互和JSON事件，慢任务委派给应用工作流。图为公开接口层次，不推断Nuplex神经网络内部结构。</desc>
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#0f766e"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#b65e36"/></marker>
+    <style>
+      text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:32px;font-weight:750}.label{font-size:27px;font-weight:700}.body{font-size:23px}.note{font-size:21px;fill:#4f5a55}.light{fill:#fffdf8}.green{fill:#0b5d57}.warm{fill:#a4522d}.line{fill:none;stroke:#0f766e;stroke-width:3;marker-end:url(#a)}.task{fill:none;stroke:#b65e36;stroke-width:3;stroke-dasharray:8 6;marker-end:url(#b)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="898" rx="24" fill="#fffdf8" stroke="#d9d0c1" stroke-width="2"/>
+  <text x="40" y="54" class="title">Nuplex · 同时感知与表达</text>
+  <text x="40" y="89" class="note">公开接口的功能架构；模型内部细节未公开</text>
+
+  <rect x="50" y="130" width="900" height="92" rx="18" fill="#f5f0e6" stroke="#d9d0c1"/>
+  <text x="500" y="168" text-anchor="middle" class="label">用户 · 浏览器 / 应用</text>
+  <text x="500" y="201" text-anchor="middle" class="body">麦克风与摄像头持续采集，扬声器与画面持续呈现</text>
+  <path d="M260 222V323" class="line"/>
+  <text x="282" y="264" class="body green">声音 / 视频</text>
+  <text x="282" y="296" class="note">输入不中断</text>
+  <path d="M740 325V224" class="line"/>
+  <text x="556" y="264" class="body green">语音 / 角色画面</text>
+  <text x="556" y="296" class="note">输出可调整</text>
+
+  <rect x="50" y="325" width="900" height="78" rx="16" fill="#dcece7" stroke="#0f766e"/>
+  <text x="500" y="357" text-anchor="middle" class="label">LiveKit 媒体 + nuance_live 事件</text>
+  <text x="500" y="387" text-anchor="middle" class="note">客户端持短期 token；长期 API key 保留在应用服务端</text>
+  <path d="M260 403V443" class="line"/><path d="M740 445V405" class="line"/>
+
+  <rect x="50" y="445" width="900" height="180" rx="20" fill="#0b5d57"/>
+  <text x="500" y="487" text-anchor="middle" class="label light">Nuance Live / Nuplex</text>
+  <rect x="80" y="511" width="245" height="64" rx="12" fill="#dcece7"/>
+  <text x="202" y="550" text-anchor="middle" class="body">持续视听感知</text>
+  <rect x="377" y="511" width="245" height="64" rx="12" fill="#dcece7"/>
+  <text x="500" y="550" text-anchor="middle" class="body">话轮与表达协调</text>
+  <rect x="675" y="511" width="245" height="64" rx="12" fill="#dcece7"/>
+  <text x="797" y="550" text-anchor="middle" class="body">语音与视觉回应</text>
+  <text x="500" y="605" text-anchor="middle" class="note light">三个功能视角，不代表三个独立模型或已知网络层</text>
+
+  <path d="M280 625V718" class="task"/>
+  <text x="303" y="669" class="body warm">委派慢任务</text>
+  <path d="M720 720V627" class="task"/>
+  <text x="750" y="669" class="body warm">结果与进度</text>
+  <rect x="120" y="720" width="760" height="78" rx="16" fill="#f1dfd1" stroke="#b65e36"/>
+  <text x="500" y="753" text-anchor="middle" class="label">应用 / 后台模型 / 工具工作流</text>
+  <text x="500" y="784" text-anchor="middle" class="note">业务校验、任务版本、取消与提交由应用明确管理</text>
+  <path d="M40 825H960" stroke="#d9d0c1"/>
+  <text x="40" y="855" class="note">全双工：输入能影响后续回应；不要求用户和 AI 始终同时发声。</text>
+  <text x="40" y="882" class="note">开放 API ≠ 开放模型权重；本图不提供未经证实的自托管路径。</text>
+</svg>

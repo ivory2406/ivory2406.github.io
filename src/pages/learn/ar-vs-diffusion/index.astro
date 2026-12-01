@@ -245,7 +245,7 @@ const papers = [
             Array.from({ length: 36 }).map((_, i) => {
               const row = Math.floor(i / 6);
               const col = i % 6;
-              const visible = col === 0 || (col <= row && row - col < 2);
+              const visible = col === 0 || (row >= col && 2 > row - col);
               return <i class={visible ? (col === 0 ? "sink" : "on-a") : ""}></i>;
             })
           }

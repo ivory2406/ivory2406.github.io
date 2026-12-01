@@ -5,7 +5,7 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 
 <BaseLayout
   title="学习路径"
-  description="零基础入门 AI Infra 的结构化学习路径：从模型推理到服务系统、显存、并行与性能分析。"
+  description="零基础入门 AI Infra 的结构化学习路径：模型推理、服务系统、并行与性能，再到闲时 GPU、数据存储和实时语音。"
 >
   <section class="path-hero">
     <div class="shell">
@@ -129,6 +129,59 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         description="为什么请求不需要一起开始、一起结束，以及调度器如何保持 GPU 忙碌。"
         tags={["Batching", "Scheduler", "Throughput"]}
         status="planned"
+      />
+    </div>
+  </section>
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 05</span>
+      <div>
+        <h2>组织数据与闲时算力</h2>
+        <p>CPU 准备数据，GPU 成批计算，存储承接输入与结果；先分清调度、执行与存储的职责。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/idle-gpu-workflows/"
+        chapter="08 · DATA WORKFLOWS"
+        title="闲时 GPU：把工作流拆对，才能把卡用好"
+        description="比较 Ray、字节多模态实践与相关开源框架，理解 batch、抢占及 CPU/GPU 资源生命周期。"
+        tags={["Ray", "Batch", "GPU 调度", "多模态数据"]}
+      />
+      <LessonCard
+        href="/learn/seaweedfs/"
+        chapter="09 · STORAGE"
+        title="SeaweedFS：视频数据与计算结果放在哪里"
+        description="用一张图分清 Master、Volume、Filer、S3 与元数据数据库，理解共享存储如何服务数据流水线。"
+        tags={["SeaweedFS", "S3", "对象存储", "数据流水线"]}
+        accent="warm"
+      />
+    </div>
+  </section>
+
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 06</span>
+      <div>
+        <h2>走向实时语音交互</h2>
+        <p>从判停与流式输入建立基础，再看全双工系统如何边听边说。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/voice-interaction/"
+        chapter="10 · VOICE SYSTEMS"
+        title="语音交互：从 VAD 判停到流式与全双工"
+        description="比较轮次式级联、流式输入和全双工，梳理 Qwen Audio 3.1 Live 的前台对话与后台任务。"
+        tags={["VAD", "Streaming", "全双工", "Qwen Live"]}
+        accent="warm"
+      />
+      <LessonCard
+        href="/learn/nuance-full-duplex/"
+        chapter="10·B · CASE STUDY"
+        title="Nuance：Nuplex 与 Emma 的全双工交互"
+        description="从官方研究预览理解同时听说、自然接话与打断，并区分可体验能力、API 与开源范围。"
+        tags={["Nuance", "Nuplex", "Emma", "Full Duplex"]}
       />
     </div>
   </section>

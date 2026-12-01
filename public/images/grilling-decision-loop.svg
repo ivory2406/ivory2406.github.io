@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="700" viewBox="0 0 960 700" role="img" aria-labelledby="title desc">
+  <title id="title">Grilling：从设计树推进到共享理解</title>
+  <desc id="desc">先界定目标，将未知拆为事实、决策和实验。Agent 查证事实，用户完成取舍，实验提供证据。把已经解决的前提带回设计树，每轮只问依赖已满足的问题，最后核对共识再进入实现。</desc>
+  <defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 10 5 0 10Z" fill="#0f766e"/></marker></defs>
+  <style>text{font-family:system-ui,-apple-system,"PingFang SC",sans-serif;fill:#18201d}.title{font-size:30px;font-weight:700}.label{font-size:25px;font-weight:650}.small{font-size:21px;fill:#4f5a55}.arrow{stroke:#0f766e;stroke-width:3;fill:none;marker-end:url(#arrow)}</style>
+  <rect x="1" y="1" width="958" height="698" rx="24" fill="#fffdf8" stroke="#d9d0c1"/>
+  <text x="36" y="52" class="title">Grilling · 先澄清，再行动</text>
+  <text x="36" y="88" class="small">概念流程：提问顺序由决策依赖决定</text>
+  <rect x="300" y="116" width="360" height="70" rx="14" fill="#f5f0e6" stroke="#d9d0c1"/>
+  <text x="480" y="160" text-anchor="middle" class="label">目标、约束与未知项</text>
+  <path d="M480 186V226" class="arrow"/>
+  <rect x="250" y="228" width="460" height="85" rx="14" fill="#dcece7" stroke="#0f766e"/>
+  <text x="480" y="264" text-anchor="middle" class="label">设计树 → 当前可问的一轮</text>
+  <text x="480" y="295" text-anchor="middle" class="small">只推进前置条件已满足的问题</text>
+  <path d="M480 313V347H190V378" class="arrow"/><path d="M480 313V378" class="arrow"/><path d="M480 347H770V378" class="arrow"/>
+  <rect x="60" y="380" width="260" height="112" rx="14" fill="#f5f0e6" stroke="#d9d0c1"/>
+  <text x="190" y="420" text-anchor="middle" class="label">事实 → Agent 查证</text><text x="190" y="460" text-anchor="middle" class="small">代码 / 文档 / 指标</text>
+  <rect x="350" y="380" width="260" height="112" rx="14" fill="#dcece7" stroke="#0f766e"/>
+  <text x="480" y="420" text-anchor="middle" class="label">取舍 → 用户决定</text><text x="480" y="460" text-anchor="middle" class="small">建议 / 代价 / 偏好</text>
+  <rect x="640" y="380" width="260" height="112" rx="14" fill="#f3e2d5" stroke="#bb5a2a"/>
+  <text x="770" y="420" text-anchor="middle" class="label">假设 → 实验验证</text><text x="770" y="460" text-anchor="middle" class="small">原型 / 测量 / 证据</text>
+  <path d="M190 492V527H480V558" class="arrow"/><path d="M480 492V558" class="arrow"/><path d="M770 492V527H480" stroke="#0f766e" stroke-width="3" fill="none"/>
+  <rect x="250" y="560" width="460" height="76" rx="14" fill="#0b5d57"/>
+  <text x="480" y="606" text-anchor="middle" class="label" style="fill:#fffdf8">更新理解 → 核对共识 → 后续行动</text>
+  <path d="M250 598H30V270H248" class="arrow" stroke-dasharray="7 6"/>
+  <text x="36" y="676" class="small">尚有依赖未解决？回到下一轮；需要真实体验？先做小实验。</text>
+</svg>

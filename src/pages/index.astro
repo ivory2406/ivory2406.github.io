@@ -85,18 +85,51 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </div>
   </section>
 
+  <section class="topic-section shell" aria-labelledby="topic-heading">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Applied systems</p>
+        <h2 id="topic-heading" class="section-title">从一个问题，读懂一类系统。</h2>
+      </div>
+      <p>五篇专题，三条路线：把想法问清楚，把数据与算力组织好，再让交互实时发生。</p>
+    </div>
+    <div class="topic-grid">
+      <article class="topic-card">
+        <span class="topic-number">01 / DECISIONS</span>
+        <h3>Agent 工作方法</h3>
+        <p>先明确目标、约束与取舍。</p>
+        <a href="/skills/grilling/"><span><small>方法与实践</small>Grilling 需求澄清</span><span aria-hidden="true">↗</span></a>
+      </article>
+      <article class="topic-card topic-warm">
+        <span class="topic-number">02 / DATA & COMPUTE</span>
+        <h3>数据与闲时算力</h3>
+        <p>工作流负责推进，存储负责留存。</p>
+        <a href="/learn/idle-gpu-workflows/"><span><small>任务编排与执行</small>Ray 与闲时 GPU 工作流</span><span aria-hidden="true">↗</span></a>
+        <a href="/learn/seaweedfs/"><span><small>共享数据底座</small>SeaweedFS 架构与作用</span><span aria-hidden="true">↗</span></a>
+      </article>
+      <article class="topic-card">
+        <span class="topic-number">03 / LIVE INTERACTION</span>
+        <h3>实时语音系统</h3>
+        <p>从轮次边界，走到同时听说。</p>
+        <a href="/learn/voice-interaction/"><span><small>原理与选型</small>VAD、流式与 Qwen Live</span><span aria-hidden="true">↗</span></a>
+        <a href="/learn/nuance-full-duplex/"><span><small>案例与边界</small>Nuance 全双工研究预览</span><span aria-hidden="true">↗</span></a>
+      </article>
+    </div>
+  </section>
+
   <section class="skills-teaser shell">
     <div class="teaser-card">
       <div>
         <p class="eyebrow">Skills</p>
         <h2 class="section-title">需要动手的时候，去 Skills。</h2>
         <p>
-          学习路径解释为什么，Skills 沉淀怎么做。每篇对应一个具体工程任务，给出可运行的代码、
-          真实的坑和验收方式。第一篇是给 Qwen3-VL 的视觉投影层做 LoRA。
+          学习路径解释为什么，Skills 沉淀怎么做。从 Grilling 的需求澄清，到 Qwen3-VL 的
+          视觉投影层 LoRA，把方法、实践步骤和验收方式放在一起。
         </p>
         <a class="button" href="/skills/">打开 Skills <span aria-hidden="true">→</span></a>
       </div>
       <ul>
+        <li><strong>S05</strong><span>Grilling：需求澄清与设计决策</span></li>
         <li><strong>S01</strong><span>Qwen3-VL 视觉投影层 LoRA</span></li>
         <li><strong>S02</strong><span>全模块 LoRA 与学习率标定</span></li>
         <li><strong>S03</strong><span>LoRA adapter 部署到 vLLM</span></li>
@@ -134,6 +167,84 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 </BaseLayout>
 
 <style>
+  .topic-section {
+    padding-top: 96px;
+  }
+
+  .topic-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+
+  .topic-card {
+    padding: 28px;
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .topic-warm {
+    border-top-color: var(--warm);
+  }
+
+  .topic-number {
+    color: var(--accent-dark);
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+  }
+
+  .topic-card h3 {
+    margin: 22px 0 8px;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.65rem;
+    font-weight: 500;
+  }
+
+  .topic-card > p {
+    min-height: 48px;
+    margin: 0 0 16px;
+    color: var(--ink-soft);
+    font-size: 0.85rem;
+  }
+
+  .topic-card a {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 16px 0;
+    border-top: 1px solid var(--line);
+    color: var(--accent-dark);
+    font-size: 0.88rem;
+    font-weight: 700;
+    text-decoration: none;
+  }
+
+  .topic-card a small {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--ink-faint);
+    font-size: 0.68rem;
+    font-weight: 500;
+  }
+
+  .topic-card a:hover {
+    color: var(--warm);
+  }
+
+  @media (max-width: 900px) {
+    .topic-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .topic-card > p {
+      min-height: 0;
+    }
+  }
+
   .hero {
     padding: 84px 0 70px;
     overflow: hidden;

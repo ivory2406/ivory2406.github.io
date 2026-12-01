@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1000" viewBox="0 0 1000 1000" role="img" aria-labelledby="title desc">
+  <title id="title">语音交互：轮次式、流式、全双工</title>
+  <desc id="desc">第一层展示流式ASR经过轮次判停后再生成回复和语音；第二层展示原生模型增量理解音频但输出时机仍由轮次策略控制；第三层展示全双工持续收听、发声和后台任务并行。三者是功能组合，不是互斥的实现。</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#0f766e"/></marker>
+    <marker id="warm-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#b65e36"/></marker>
+    <style>
+      text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}
+      .title{font-size:32px;font-weight:750}.section{font-size:27px;font-weight:700}.label{font-size:25px;font-weight:650}.small{font-size:21px;fill:#4f5a55}.light{fill:#fffdf8}.green{fill:#0b5d57}.warm{fill:#a4522d}
+      .flow{fill:none;stroke:#0f766e;stroke-width:3;marker-end:url(#arrow)}.task{fill:none;stroke:#b65e36;stroke-width:3;stroke-dasharray:8 6;marker-end:url(#warm-arrow)}
+    </style>
+  </defs>
+  <rect x="1" y="1" width="998" height="998" rx="24" fill="#fffdf8" stroke="#d9d0c1" stroke-width="2"/>
+  <text x="40" y="54" class="title">语音交互 · 三种能力边界</text>
+  <text x="40" y="89" class="small">概念示意：流式输入不自动等于全双工</text>
+
+  <rect x="30" y="120" width="940" height="215" rx="20" fill="#f5f0e6"/>
+  <text x="55" y="164" class="section">01 轮次式级联</text>
+  <rect x="55" y="190" width="190" height="76" rx="12" fill="#fffdf8" stroke="#d9d0c1"/>
+  <text x="150" y="222" text-anchor="middle" class="label">流式 ASR</text><text x="150" y="251" text-anchor="middle" class="small">逐步转写</text>
+  <path d="M245 228H280" class="flow"/>
+  <rect x="285" y="190" width="190" height="76" rx="12" fill="#f1dfd1" stroke="#b65e36"/>
+  <text x="380" y="222" text-anchor="middle" class="label">轮次判停</text><text x="380" y="251" text-anchor="middle" class="small">VAD + 语义</text>
+  <path d="M475 228H510" class="flow"/>
+  <rect x="515" y="190" width="190" height="76" rx="12" fill="#dcece7" stroke="#0f766e"/>
+  <text x="610" y="222" text-anchor="middle" class="label">LLM</text><text x="610" y="251" text-anchor="middle" class="small">回复 / 工具</text>
+  <path d="M705 228H740" class="flow"/>
+  <rect x="745" y="190" width="190" height="76" rx="12" fill="#fffdf8" stroke="#d9d0c1"/>
+  <text x="840" y="222" text-anchor="middle" class="label">TTS</text><text x="840" y="251" text-anchor="middle" class="small">合成与播放</text>
+  <text x="55" y="307" class="small">各模块也可流式执行；应用决定何时提交一个用户轮次。</text>
+
+  <rect x="30" y="360" width="940" height="215" rx="20" fill="#f5f0e6"/>
+  <text x="55" y="404" class="section">02 原生流式输入</text>
+  <rect x="55" y="431" width="235" height="76" rx="12" fill="#fffdf8" stroke="#d9d0c1"/>
+  <text x="172" y="465" text-anchor="middle" class="label">连续音频片段</text><text x="172" y="493" text-anchor="middle" class="small">保留声学信息</text>
+  <path d="M290 469H338" class="flow"/>
+  <rect x="345" y="431" width="310" height="76" rx="12" fill="#dcece7" stroke="#0f766e"/>
+  <text x="500" y="465" text-anchor="middle" class="label">增量理解与状态更新</text><text x="500" y="493" text-anchor="middle" class="small">不必等全部音频到齐</text>
+  <path d="M655 469H703" class="flow"/>
+  <rect x="710" y="431" width="225" height="76" rx="12" fill="#fffdf8" stroke="#d9d0c1"/>
+  <text x="822" y="465" text-anchor="middle" class="label">文本 / 音频输出</text><text x="822" y="493" text-anchor="middle" class="small">时机由策略决定</text>
+  <text x="55" y="547" class="small">输入流式化与是否允许听说并行，需要分别确认。</text>
+
+  <rect x="30" y="600" width="940" height="307" rx="20" fill="#edf4ef" stroke="#b4d2c5"/>
+  <text x="55" y="645" class="section green">03 全双工 + 后台任务</text>
+  <text x="55" y="694" class="label">持续听</text>
+  <path d="M180 686H920" class="flow"/>
+  <text x="230" y="678" class="small">用户表达</text><text x="540" y="678" class="small">插话 / 改口</text>
+  <text x="55" y="750" class="label">持续响应</text>
+  <rect x="185" y="720" width="230" height="43" rx="10" fill="#dcece7"/><text x="300" y="750" text-anchor="middle" class="small green">倾听 / 反馈</text>
+  <rect x="430" y="720" width="230" height="43" rx="10" fill="#0b5d57"/><text x="545" y="750" text-anchor="middle" class="small light">说话 / 让出话轮</text>
+  <rect x="675" y="720" width="245" height="43" rx="10" fill="#dcece7"/><text x="797" y="750" text-anchor="middle" class="small green">结合新输入调整</text>
+  <text x="55" y="834" class="label warm">后台工作</text>
+  <rect x="300" y="797" width="455" height="52" rx="12" fill="#f1dfd1"/><text x="527" y="831" text-anchor="middle" class="label">工具 / Agent / 业务工作流</text>
+  <path d="M360 763V786" class="task"/><path d="M755 824H865V771" class="task"/>
+  <text x="55" y="884" class="small">说话时继续采集；结果按任务版本回传，避免旧结果覆盖改口。</text>
+  <text x="40" y="952" class="small">共同底座：回声消除 · 噪声处理 · 播放队列 · 时间戳与会话状态</text>
+  <text x="40" y="980" class="small">图示为功能分层，不代表某一厂商未公开的神经网络结构。</text>
+</svg>

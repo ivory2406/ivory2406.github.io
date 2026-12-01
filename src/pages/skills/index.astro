@@ -5,16 +5,36 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
 
 <BaseLayout
   title="Skills"
-  description="可复用的 AI Infra 工程手册：微调、部署、性能调优的具体操作路径，每篇都能直接照着做。"
+  description="可复用的 AI Infra 工程方法：从 Agent 需求澄清，到微调、部署与性能调优。"
 >
   <section class="skills-hero">
     <div class="shell">
       <p class="eyebrow">Skills</p>
       <h1 class="display">能直接<br />照着做的手册</h1>
       <p class="lede">
-        「学习路径」讲的是为什么，这里讲的是怎么做。每篇对应一个具体的工程任务：给出可运行的代码、
-        真实的坑、以及判断做对了没有的验收方式。
+        「学习路径」讲的是为什么，这里讲的是怎么做。从澄清需求到微调与部署，
+        每篇给出实践步骤、适用边界和判断做对了没有的方法。
       </p>
+    </div>
+  </section>
+
+  <section class="shell skills-section">
+    <div class="stage">
+      <span>AGENT METHODS</span>
+      <div>
+        <h2>先把问题问清楚</h2>
+        <p>区分事实、取舍与待验证假设，再让 Agent 进入实现。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/skills/grilling/"
+        chapter="S05 · REQUIREMENTS"
+        title="Grilling：把模糊想法问成可执行决策"
+        description="理解设计树、分轮追问和事实查证，用闲时 GPU 项目演示如何推进需求澄清与验收。"
+        tags={["Agent Skills", "Grilling", "需求澄清", "设计决策"]}
+        accent="warm"
+      />
     </div>
   </section>
 
@@ -85,8 +105,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
           <span>这个方法解决什么问题，什么时候不该用它。</span>
         </div>
         <div>
-          <strong>02 · 可运行的实现</strong>
-          <span>完整代码，不省略配置文件和依赖细节。</span>
+          <strong>02 · 具体实践</strong>
+          <span>按任务提供操作步骤、示例或实现，注明前提与依赖。</span>
         </div>
         <div>
           <strong>03 · 真实的坑</strong>
