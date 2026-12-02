@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="980" viewBox="0 0 1200 980" role="img" aria-labelledby="title desc">
+  <title id="title">流式交互模型：连续感知、实时回应、后台任务</title>
+  <desc id="desc">持续音频与可选视频经过编码进入交互模型，再分块生成声音。用户插话改变后续响应。后台推理和工具异步协作；模型状态与播放状态分别维护。下方列出开放模型和API的核查维度。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#0f766e" stroke-width="2"/></marker>
+    <marker id="warmArrow" markerWidth="10" markerHeight="10" refX="8" refY="5" orient="auto"><path d="M1 1 L9 5 L1 9" fill="none" stroke="#bb5a2a" stroke-width="2"/></marker>
+    <style>text{font-family:Inter,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:38px;font-weight:700}.subtitle{font-size:22px;fill:#58655e}.label{font-size:25px;font-weight:700}.body{font-size:21px;fill:#58655e}.tiny{font-size:18px;fill:#58655e}.tag{font-size:17px;letter-spacing:2px;font-weight:700;fill:#0f766e}.line{fill:none;stroke:#0f766e;stroke-width:3;marker-end:url(#arrow)}.warm{fill:none;stroke:#bb5a2a;stroke-width:3;marker-end:url(#warmArrow)}</style>
+  </defs>
+  <rect width="1200" height="980" rx="24" fill="#f5f0e6"/>
+  <text x="60" y="58" class="tag">STREAMING MODEL MAP · 2026-12-03</text>
+  <text x="60" y="112" class="title">实时性，来自一条持续运转的交互环路</text>
+  <text x="60" y="153" class="subtitle">功能概念图 · 模块划分因模型而异 · 视频理解与视频生成分开讨论</text>
+  <rect x="60" y="200" width="1080" height="305" rx="20" fill="#fffdf8" stroke="#d7ddd5"/>
+  <text x="88" y="240" class="tag">前台 · 连续感知与及时回应</text>
+  <rect x="88" y="276" width="200" height="150" rx="14" fill="#f5f0e6"/>
+  <text x="112" y="316" class="label">持续输入</text>
+  <text x="112" y="352" class="body">麦克风音频</text>
+  <text x="112" y="387" class="body">可选视频帧</text>
+  <rect x="340" y="276" width="225" height="150" rx="14" fill="#e5eeE7"/>
+  <text x="364" y="316" class="label">流式编码</text>
+  <text x="364" y="352" class="body">分块处理</text>
+  <text x="364" y="387" class="body">时间对齐</text>
+  <rect x="617" y="276" width="225" height="150" rx="14" fill="#0f766e"/>
+  <text x="641" y="316" class="label" style="fill:#fffdf8">交互模型</text>
+  <text x="641" y="352" class="body" style="fill:#e5eee7">理解 · 接话</text>
+  <text x="641" y="387" class="body" style="fill:#e5eee7">倾听 · 让出话轮</text>
+  <rect x="894" y="276" width="218" height="150" rx="14" fill="#e5eee7"/>
+  <text x="918" y="316" class="label">分块输出</text>
+  <text x="918" y="352" class="body">语音 / 文本</text>
+  <text x="918" y="387" class="body">解码与播放</text>
+  <path d="M288 351 H328" class="line"/>
+  <path d="M565 351 H605" class="line"/>
+  <path d="M842 351 H882" class="line"/>
+  <text x="88" y="470" class="body">全双工：播放期间仍处理新输入；用户插话能改变接下来的输出。</text>
+  <path d="M730 505 V555" class="warm"/>
+  <path d="M810 555 V505" class="warm"/>
+  <rect x="617" y="570" width="495" height="150" rx="16" fill="#fffdf8" stroke="#bb5a2a"/>
+  <text x="645" y="610" class="label" style="fill:#bb5a2a">后台推理与工具</text>
+  <text x="645" y="650" class="body">搜索 · 长任务 · 业务系统</text>
+  <text x="645" y="685" class="body">异步返回 · 修订与取消 · 结果版本</text>
+  <rect x="88" y="570" width="477" height="150" rx="16" fill="#fffdf8" stroke="#d7ddd5"/>
+  <text x="115" y="610" class="label">两个状态，分别管理</text>
+  <text x="115" y="650" class="body">模型状态：上下文 / KV / 音频历史</text>
+  <text x="115" y="685" class="body">播放状态：已听见 / 待播放 / 已取消</text>
+  <line x1="60" y1="770" x2="1140" y2="770" stroke="#d7ddd5"/>
+  <text x="60" y="815" class="tag">选型时，沿着三条独立维度检查</text>
+  <text x="60" y="863" class="label">能否部署</text>
+  <text x="60" y="901" class="body">权重 · 代码 · 许可证</text>
+  <text x="440" y="863" class="label">能否实时交互</text>
+  <text x="440" y="901" class="body">持续听说 · 打断 · 延迟</text>
+  <text x="825" y="863" class="label">能否完成任务</text>
+  <text x="825" y="901" class="body">推理 · 工具 · 正确性</text>
+  <text x="60" y="950" class="tiny">首声快 ≠ 不抢话　·　推理分高 ≠ 全双工好　·　公开仓库 ≠ 开放模型权重</text>
+</svg>

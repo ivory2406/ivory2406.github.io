@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="1060" viewBox="0 0 1000 1060" role="img" aria-labelledby="title desc">
+  <title id="title">视频生成：整段与流式的两条路径</title>
+  <desc id="desc">文本、图像、视频和音频条件经过编码，进入视频或音视频生成主干。整段路径多次更新完整片段后解码；以因果分块 Diffusion 为例的流式路径逐块生成，保留历史 KV。解码产生视频与音频。最终以任务、开放范围、榜单口径与部署成本四个维度选型。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#0f766e" stroke-width="1.5"/></marker>
+    <marker id="warmArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8" fill="none" stroke="#bb5a2a" stroke-width="1.5"/></marker>
+    <style>text{font-family:system-ui,-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;fill:#18201d}.title{font-size:34px;font-weight:700}.label{font-size:25px;font-weight:650}.body{font-size:21px}.note{font-size:19px;fill:#58635d}.green{fill:#0f766e}.warm{fill:#bb5a2a}.line{stroke:#0f766e;stroke-width:2;fill:none;marker-end:url(#arrow)}</style>
+  </defs>
+  <rect width="1000" height="1060" rx="24" fill="#f5f0e6"/>
+  <text x="54" y="64" class="title">先看输出方式，再看模型名字</text>
+  <text x="54" y="99" class="note">VIDEO GENERATION · 架构示意 / 不代表所有模型的相同实现</text>
+  <g fill="#fffdf8" stroke="#d6d9cf">
+    <rect x="54" y="132" width="208" height="70" rx="13"/>
+    <rect x="282" y="132" width="208" height="70" rx="13"/>
+    <rect x="510" y="132" width="208" height="70" rx="13"/>
+    <rect x="738" y="132" width="208" height="70" rx="13"/>
+  </g>
+  <g class="label" text-anchor="middle"><text x="158" y="176">文本</text><text x="386" y="176">图像 / 首尾帧</text><text x="614" y="176">参考视频</text><text x="842" y="176">音频 / 动作</text></g>
+  <path d="M158 202V224H842V202M386 202V224M614 202V224M500 224V250" class="line"/>
+  <rect x="194" y="252" width="612" height="98" rx="16" fill="#0f766e"/>
+  <text x="500" y="294" text-anchor="middle" style="font-size:27px;font-weight:700;fill:#fffdf8">条件编码 → 生成主干</text>
+  <text x="500" y="327" text-anchor="middle" style="font-size:21px;fill:#d9f0e8">DiT / MoE / 因果分块等不同设计</text>
+  <path d="M500 350V377H272V410" class="line"/>
+  <path d="M500 377H728V410" class="line"/>
+  <rect x="54" y="412" width="426" height="298" rx="19" fill="#fffdf8" stroke="#d6d9cf"/>
+  <rect x="520" y="412" width="426" height="298" rx="19" fill="#fffdf8" stroke="#d6d9cf"/>
+  <text x="82" y="456" class="label green">整段生成</text>
+  <text x="548" y="456" class="label warm">因果分块流式生成</text>
+  <g fill="#e3eee6" stroke="#90bcb1"><rect x="82" y="482" width="370" height="72" rx="12"/></g>
+  <text x="267" y="527" text-anchor="middle" class="body">对完整片段迭代去噪</text>
+  <path d="M267 554V579" class="line"/>
+  <text x="267" y="614" text-anchor="middle" class="body">完成后解码与输出</text>
+  <text x="82" y="656" class="note">优化：少步蒸馏、稀疏注意力</text>
+  <text x="82" y="686" class="note">近似特征 cache 需验证质量</text>
+  <g fill="#f4e5d9" stroke="#d3a98b"><rect x="548" y="482" width="105" height="72" rx="12"/><rect x="678" y="482" width="105" height="72" rx="12"/><rect x="808" y="482" width="110" height="72" rx="12"/></g>
+  <g class="body" text-anchor="middle"><text x="600" y="527">块 1</text><text x="730" y="527">块 2</text><text x="863" y="527">块 3…</text></g>
+  <g fill="none" stroke="#bb5a2a" stroke-width="2" marker-end="url(#warmArrow)"><path d="M653 518H673"/><path d="M783 518H803"/></g>
+  <rect x="548" y="578" width="370" height="52" rx="10" fill="#f5f0e6"/>
+  <text x="733" y="612" text-anchor="middle" class="body">历史 KV → 后续块</text>
+  <text x="548" y="663" class="note">每块可播放，缓存随生成更新</text>
+  <text x="548" y="692" class="note">验证首块等待、漂移与增长</text>
+  <path d="M267 710V741H500M733 710V741H500M500 741V768" class="line"/>
+  <rect x="194" y="770" width="612" height="96" rx="16" fill="#fffdf8" stroke="#0f766e" stroke-width="2"/>
+  <text x="500" y="811" text-anchor="middle" class="label">视频解码 ＋ 可选音频解码</text>
+  <text x="500" y="844" text-anchor="middle" class="body">画面 / 声音 → 同步与播放</text>
+  <text x="54" y="926" class="label">四个选型问题</text>
+  <g class="body"><text x="54" y="973">① 生成什么？</text><text x="510" y="973">② 哪些组件真的开放？</text><text x="54" y="1015">③ 比的是哪个榜单赛道？</text><text x="510" y="1015">④ 在我的硬件上成本多少？</text></g>
+</svg>

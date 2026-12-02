@@ -59,6 +59,7 @@ const {
 
   .lesson-card::after {
     position: absolute;
+    z-index: 0;
     right: -45px;
     bottom: -55px;
     width: 170px;
@@ -67,6 +68,12 @@ const {
     border-radius: 50%;
     content: "";
     opacity: 0.9;
+    pointer-events: none;
+  }
+
+  .lesson-card > * {
+    position: relative;
+    z-index: 1;
   }
 
   .lesson-card.warm::after {

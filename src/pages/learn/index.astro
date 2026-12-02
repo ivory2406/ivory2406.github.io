@@ -68,6 +68,14 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         description="从长会话的重复 Prefill 出发，理解分层缓存、透明卸载、异步恢复与 NVMe 性能边界。"
         tags={["KV Cache", "NVMe", "AMD MoRI", "vLLM"]}
       />
+      <LessonCard
+        href="/learn/pd-cache-frontier/"
+        chapter="02·C · CACHE SYSTEMS"
+        title="PD 分离与 KV Cache 技术进展"
+        description="从前缀复用、缓存路由到跨节点传输与分层存储，梳理最新实现、兼容边界及 SLO 下的性能评价。"
+        tags={["NIXL", "Mooncake", "LMCache", "Dynamo"]}
+        accent="warm"
+      />
     </div>
   </section>
 
@@ -182,6 +190,32 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         title="Nuance：Nuplex 与 Emma 的全双工交互"
         description="从官方研究预览理解同时听说、自然接话与打断，并区分可体验能力、API 与开源范围。"
         tags={["Nuance", "Nuplex", "Emma", "Full Duplex"]}
+      />
+    </div>
+  </section>
+  <section class="shell path-section">
+    <div class="stage">
+      <span>STAGE 07</span>
+      <div>
+        <h2>对照模型与评测做选型</h2>
+        <p>按 2026-12-03 的资料快照，分清开放范围、交互能力与榜单赛道。</p>
+      </div>
+    </div>
+    <div class="lesson-grid">
+      <LessonCard
+        href="/learn/streaming-models-landscape/"
+        chapter="11 · STREAMING MODELS"
+        title="流式模型的开放生态与评测"
+        description="比较实时语音与流式多模态模型的输入输出、全双工能力、开放权重和公开评测。"
+        tags={["流式语音", "多模态", "全双工", "模型选型"]}
+      />
+      <LessonCard
+        href="/learn/video-models-landscape/"
+        chapter="12 · VIDEO MODELS"
+        title="视频生成模型与榜单快照"
+        description="梳理文生视频、图生视频、音视频联合与流式生成，按版本和许可核对开放模型，正确阅读质量榜单。"
+        tags={["视频生成", "开放权重", "Elo", "VBench"]}
+        accent="warm"
       />
     </div>
   </section>

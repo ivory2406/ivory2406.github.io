@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="840" viewBox="0 0 1080 840" role="img" aria-labelledby="title desc">
+  <title id="title">PD 分离与 KV Cache 六层协作</title>
+  <desc id="desc">请求经缓存与负载感知路由选择 Prefill 和 Decode。两池通过传输层交换 KV。共享索引、CPU 内存及 NVMe 保存可复用状态，供后续请求恢复。图为概念架构。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#0f766e"/></marker>
+    <marker id="orange" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#bb5a2a"/></marker>
+    <style>text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:31px;font-weight:650}.head{font-size:24px;font-weight:650}.body{font-size:20px;fill:#465a52}.small{font-size:18px;fill:#596a62}.label{font-size:18px;fill:#0f766e;font-weight:650}.line{fill:none;stroke:#0f766e;stroke-width:2.5;marker-end:url(#arrow)}.meta{fill:none;stroke:#82968b;stroke-width:2;stroke-dasharray:6 6;marker-end:url(#arrow)}</style>
+  </defs>
+  <rect width="1080" height="840" rx="24" fill="#f5f0e6"/>
+  <text x="48" y="56" class="label">INFERENCE SYSTEMS / 2026-12</text>
+  <text x="48" y="101" class="title">先少算，再快传，最后让状态留得住</text>
+  <text x="48" y="134" class="body">计算池、传输层与缓存池分别优化，共同服务延迟目标。</text>
+  <rect x="48" y="181" width="174" height="83" rx="14" fill="#fffdf8" stroke="#d9d8cb"/>
+  <text x="135" y="216" text-anchor="middle" class="head">请求 / 会话</text>
+  <text x="135" y="245" text-anchor="middle" class="small">前缀 + 新输入</text>
+  <path d="M222 222H292" class="line"/>
+  <rect x="302" y="181" width="476" height="83" rx="14" fill="#0f766e"/>
+  <text x="540" y="216" text-anchor="middle" style="fill:#fffdf8;font-size:24px;font-weight:650">缓存与负载感知路由</text>
+  <text x="540" y="245" text-anchor="middle" style="fill:#d9eee8;font-size:19px">看命中位置，也看排队与传输成本</text>
+  <path d="M385 264V289H190V325" class="meta"/>
+  <path d="M695 264V289H890V325" class="meta"/>
+  <text x="849" y="220" class="small">独立扩缩容</text>
+  <text x="849" y="247" class="small">共同满足 SLO</text>
+  <rect x="48" y="335" width="284" height="137" rx="16" fill="#fffdf8" stroke="#0f766e" stroke-width="2"/>
+  <text x="76" y="372" class="head">Prefill 池</text>
+  <text x="76" y="405" class="body">复用前缀，计算缺失部分</text>
+  <text x="76" y="441" class="label">GPU HBM · 活动 KV</text>
+  <path d="M332 402H393" class="line"/>
+  <rect x="403" y="348" width="274" height="109" rx="16" fill="#e4eee8"/>
+  <text x="540" y="382" text-anchor="middle" class="head">KV 传输层</text>
+  <text x="540" y="412" text-anchor="middle" class="body">NIXL / Mooncake TE</text>
+  <text x="540" y="440" text-anchor="middle" class="small">异步搬运，保持数据依赖</text>
+  <path d="M677 402H738" class="line"/>
+  <rect x="748" y="335" width="284" height="137" rx="16" fill="#fffdf8" stroke="#0f766e" stroke-width="2"/>
+  <text x="776" y="372" class="head">Decode 池</text>
+  <text x="776" y="405" class="body">状态就绪，持续生成</text>
+  <text x="776" y="441" class="label">GPU HBM · 活动 KV</text>
+  <path d="M190 472V555" class="line"/>
+  <text x="205" y="523" class="small">按策略保存</text>
+  <path d="M890 555V482" fill="none" stroke="#bb5a2a" stroke-width="2.5" marker-end="url(#orange)"/>
+  <text x="708" y="523" class="small">按需恢复与预取</text>
+  <rect x="48" y="565" width="984" height="190" rx="18" fill="#fffdf8" stroke="#d9d8cb"/>
+  <text x="76" y="603" class="head">可复用状态池</text>
+  <text x="320" y="602" class="small">HiCache / LMCache / Mooncake Store / UMBP 等接入路径</text>
+  <rect x="76" y="625" width="290" height="104" rx="12" fill="#e4eee8"/>
+  <text x="98" y="663" class="head">索引与生命周期</text>
+  <text x="98" y="698" class="small">身份 · 位置 · 淘汰 · 失效</text>
+  <rect x="395" y="625" width="290" height="104" rx="12" fill="#f5f0e6"/>
+  <text x="417" y="663" class="head">CPU DRAM</text>
+  <text x="417" y="698" class="small">较热前缀 / 传输缓冲</text>
+  <rect x="714" y="625" width="290" height="104" rx="12" fill="#f4e7dd"/>
+  <text x="736" y="663" class="head">NVMe / 外部存储</text>
+  <text x="736" y="698" class="small">容量换留存，减少重算</text>
+  <text x="48" y="799" class="small">概念架构 · 并非所有方案都经过全部层；复用须匹配模型、格式与完整状态。</text>
+</svg>

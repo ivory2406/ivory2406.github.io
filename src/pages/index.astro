@@ -85,6 +85,40 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </div>
   </section>
 
+  <section class="topic-section shell" aria-labelledby="frontier-heading">
+    <div class="section-heading">
+      <div>
+        <p class="eyebrow">Research notes / 2026.12.03</p>
+        <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
+      </div>
+      <p>从 KV Cache 的位置与流动，到实时模型与视频生成。以架构图建立直觉，以版本、许可和榜单快照支持选型。</p>
+    </div>
+    <div class="topic-grid">
+      <LessonCard
+        href="/learn/pd-cache-frontier/"
+        chapter="SERVING / CACHE"
+        title="PD 分离与 KV Cache 技术进展"
+        description="串起前缀复用、缓存路由、跨节点传输与分层存储，理解 vLLM、SGLang、Dynamo 和 Mooncake 的分工。"
+        tags={["PD 分离", "KV Cache", "NIXL"]}
+      />
+      <LessonCard
+        href="/learn/streaming-models-landscape/"
+        chapter="MODELS / REALTIME"
+        title="流式模型的开放生态与评测"
+        description="区分流式输入、语音输出与全双工，核对模型权重、许可和评测口径，找到适合实时交互的路线。"
+        tags={["语音", "多模态", "全双工"]}
+        accent="warm"
+      />
+      <LessonCard
+        href="/learn/video-models-landscape/"
+        chapter="MODELS / VIDEO"
+        title="视频生成模型与榜单快照"
+        description="梳理开放模型、音视频联合与流式生成，按赛道阅读榜单，把生成质量与部署约束放在一起。"
+        tags={["开放权重", "视频生成", "榜单"]}
+      />
+    </div>
+  </section>
+
   <section class="topic-section shell" aria-labelledby="topic-heading">
     <div class="section-heading">
       <div>
