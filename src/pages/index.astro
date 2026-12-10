@@ -88,12 +88,20 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <section class="topic-section shell" aria-labelledby="frontier-heading">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">Research notes / 2026.12.03</p>
+        <p class="eyebrow">Research notes / 2026.12.10</p>
         <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
       </div>
-      <p>从 KV Cache 的位置与流动，到实时模型与视频生成。以架构图建立直觉，以版本、许可和榜单快照支持选型。</p>
+      <p>从 KV Cache 的位置与流动，到实时模型、视频生成与数字人加速。以架构图建立直觉，以版本和可比较的性能口径支持选型。</p>
     </div>
-    <div class="topic-grid">
+    <div class="topic-grid research-grid">
+      <LessonCard
+        href="/learn/avatar-acceleration/"
+        chapter="ENGINEERING / AVATAR"
+        title="LocAvatar 与 Vidu S3 NVFP4 的加速优化"
+        description="用四张图拆解分辨率链、低精度计算和双卡流水线，分清 warm FPS、首块延迟与性能预算，安排优化实验。"
+        tags={["MXFP8 / NVFP4", "数字人", "性能工程"]}
+        accent="warm"
+      />
       <LessonCard
         href="/learn/pd-cache-frontier/"
         chapter="SERVING / CACHE"
@@ -209,6 +217,10 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 18px;
+  }
+
+  .research-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .topic-card {

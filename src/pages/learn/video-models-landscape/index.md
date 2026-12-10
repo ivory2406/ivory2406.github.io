@@ -158,6 +158,8 @@ GPU 型号/数量、峰值显存、CPU 内存、预热方式、并发
 
 ## 8. 持续更新的原始入口
 
+**部署案例补充 · 2026-12-10：** [LocAvatar 与 Vidu S3 NVFP4 的加速优化](/learn/avatar-acceleration/)进一步拆解数字人主干、Refiner、VAE 和超分，比较低精度计算与多卡流水线；该案例有独立的版本和性能口径，不改变本文 2026-12-03 的榜单快照。
+
 - [AA 视频评测方法](https://artificialanalysis.ai/methodology/video)、[T2V 榜](https://artificialanalysis.ai/video/leaderboard/text-to-video)、[I2V 榜](https://artificialanalysis.ai/video/leaderboard/image-to-video)：版本、过滤器与置信区间。
 - [VBench](https://github.com/Vchitect/VBench)：维度定义、评测与提交方式。
 - [Wan 官方组织](https://github.com/Wan-Video)、[HunyuanVideo-1.5](https://github.com/Tencent-Hunyuan/HunyuanVideo-1.5)：基础模型与专用分支。

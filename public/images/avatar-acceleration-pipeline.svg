@@ -1,0 +1,63 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="960" viewBox="0 0 800 960" role="img" aria-labelledby="title desc">
+  <title id="title">Vidu S3 NVFP4 双 GPU 流水线与分块重叠</title>
+  <desc id="desc">GPU0 运行主干，将每个视频块交给默认深度为 2 的有界队列。GPU1 运行 Refiner、LightVAE 和反馈处理，CPU 写出数据。同一个块仍按阶段串行，不同块在 GPU0、GPU1 和 CPU 上重叠。甘特图仅为三块的调度示意，时间不按比例，也不表示实测。首块延迟约为阶段之和，稳态间隔近似最慢阶段加未隐藏的开销。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#0f766e"/></marker>
+    <style>text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:30px;font-weight:650}.heading{font-size:23px;font-weight:650}.body{font-size:20px}.note{font-size:18px;fill:#52675c}.kicker{font-size:17px;font-weight:650;letter-spacing:1px;fill:#0f766e}.arrow{fill:none;stroke:#0f766e;stroke-width:2.5;marker-end:url(#arrow)}.block{font-size:18px;font-weight:650}.grid{stroke:#d6ddd4;stroke-width:1}</style>
+  </defs>
+  <rect width="800" height="960" rx="24" fill="#f5f0e6"/>
+  <text x="36" y="46" class="kicker">PIPELINING / TWO GPUs</text>
+  <text x="36" y="92" class="title">块间重叠，让两张卡各自持续工作</text>
+  <text x="36" y="128" class="body">同一块依次经过各阶段；后续块可以提前进入主干。</text>
+
+  <rect x="36" y="175" width="290" height="109" rx="14" fill="#e4eee8"/>
+  <text x="60" y="214" class="heading">GPU 0</text>
+  <text x="60" y="251" class="body">Avatar Mini / Backbone</text>
+  <path d="M326 229H373" class="arrow"/>
+  <rect x="387" y="175" width="377" height="109" rx="14" fill="#fffdf8" stroke="#d6ddd4"/>
+  <text x="411" y="214" class="heading">有界队列 · 默认深度 2</text>
+  <text x="411" y="251" class="body">交接 latent，施加背压</text>
+  <path d="M576 284V317" class="arrow"/>
+  <rect x="387" y="331" width="377" height="109" rx="14" fill="#e4eee8"/>
+  <text x="411" y="370" class="heading">GPU 1</text>
+  <text x="411" y="407" class="body">Refiner + LightVAE + 反馈</text>
+  <path d="M387 386H340" class="arrow"/>
+  <rect x="36" y="331" width="290" height="109" rx="14" fill="#f4e7dd"/>
+  <text x="60" y="370" class="heading">CPU 写出</text>
+  <text x="60" y="407" class="body">处理打包后的媒体数据</text>
+
+  <text x="36" y="495" class="heading">三个块的流水线示意</text>
+  <text x="36" y="527" class="note">非实测 · 块宽不代表真实耗时 · 箭头方向为时间推进</text>
+  <text x="36" y="586" class="body">GPU 0</text>
+  <text x="36" y="655" class="body">GPU 1</text>
+  <text x="36" y="724" class="body">CPU</text>
+  <g class="grid">
+    <line x1="146" y1="601" x2="764" y2="601"/>
+    <line x1="146" y1="670" x2="764" y2="670"/>
+    <line x1="146" y1="739" x2="764" y2="739"/>
+  </g>
+  <rect x="146" y="555" width="115" height="44" rx="5" fill="#0f766e"/>
+  <rect x="271" y="555" width="115" height="44" rx="5" fill="#69998b"/>
+  <rect x="396" y="555" width="115" height="44" rx="5" fill="#b1c9bd"/>
+  <rect x="271" y="624" width="115" height="44" rx="5" fill="#0f766e"/>
+  <rect x="396" y="624" width="115" height="44" rx="5" fill="#69998b"/>
+  <rect x="521" y="624" width="115" height="44" rx="5" fill="#b1c9bd"/>
+  <rect x="396" y="693" width="115" height="44" rx="5" fill="#0f766e"/>
+  <rect x="521" y="693" width="115" height="44" rx="5" fill="#69998b"/>
+  <rect x="646" y="693" width="115" height="44" rx="5" fill="#b1c9bd"/>
+  <g class="block" text-anchor="middle">
+    <text x="203.5" y="583" fill="#fffdf8" style="fill:#fffdf8">块 1</text>
+    <text x="328.5" y="583">块 2</text><text x="453.5" y="583">块 3</text>
+    <text x="328.5" y="652" style="fill:#fffdf8">块 1</text>
+    <text x="453.5" y="652">块 2</text><text x="578.5" y="652">块 3</text>
+    <text x="453.5" y="721" style="fill:#fffdf8">块 1</text>
+    <text x="578.5" y="721">块 2</text><text x="703.5" y="721">块 3</text>
+  </g>
+  <path d="M146 766H751" class="arrow"/>
+  <text x="755" y="796" text-anchor="end" class="note">时间推进 →</text>
+
+  <line x1="36" y1="818" x2="764" y2="818" stroke="#cdd6cc"/>
+  <text x="36" y="857" class="heading">首块 ≈ 各阶段耗时之和</text>
+  <text x="36" y="893" class="heading">稳态间隔 ≈ 最慢阶段 + 未隐藏开销</text>
+  <text x="36" y="930" class="note">冷启动、条件处理、网络和播放缓冲，还需额外计入体验延迟。</text>
+</svg>

@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000" role="img" aria-labelledby="title desc">
+  <title id="title">LocAvatar 与 Vidu S3 NVFP4 的分辨率和输出路径</title>
+  <desc id="desc">所示尺寸均为宽乘高，是具体测试配置。LocAvatar 从像素等效 192×320 的主干，经 Refiner 和 LightVAE 得到 384×640，再用 NanoVSR 输出 768×1280。microbluey 的 res384 主干为 288×512，经官方 Refiner 和 LightVAE 输出 576×1024；替代路线直接用 LightVAE 解码后，以 AnimeVideo-v3 放大到同样交付尺寸。相同输出尺寸不代表相同主干工作量或质量。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#0f766e"/></marker>
+    <marker id="warm-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#bb5a2a"/></marker>
+    <style>text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:30px;font-weight:650}.heading{font-size:24px;font-weight:650}.body{font-size:20px}.note{font-size:18px;fill:#52675c}.kicker{font-size:17px;font-weight:650;letter-spacing:1px;fill:#0f766e}.value{font-size:29px;font-weight:650}.green{fill:#0f766e}.warm{fill:#bb5a2a}.arrow{fill:none;stroke:#0f766e;stroke-width:2.5;marker-end:url(#arrow)}.warm-arrow{fill:none;stroke:#bb5a2a;stroke-width:2.5;marker-end:url(#warm-arrow)}</style>
+  </defs>
+  <rect width="800" height="1000" rx="24" fill="#f5f0e6"/>
+  <text x="36" y="46" class="kicker">ARCHITECTURE / 2026-12-10</text>
+  <text x="36" y="92" class="title">先看主干工作量，再看交付分辨率</text>
+  <text x="36" y="128" class="body">全部尺寸：宽 × 高 · 下图对应特定测试配置</text>
+
+  <rect x="28" y="166" width="744" height="302" rx="18" fill="#fffdf8" stroke="#d6ddd4"/>
+  <text x="52" y="205" class="heading">LocAvatar</text>
+  <text x="52" y="238" class="note">单张 RTX 5090 · --avatar-size 384 640 · NanoVSR 2×</text>
+  <rect x="52" y="264" width="196" height="146" rx="12" fill="#e4eee8"/>
+  <text x="72" y="298" class="body">Backbone</text>
+  <text x="72" y="340" class="value">192 × 320</text>
+  <text x="72" y="377" class="note">像素等效尺寸</text>
+  <path d="M248 337H271" class="arrow"/>
+  <rect x="282" y="264" width="218" height="146" rx="12" fill="#e4eee8"/>
+  <text x="300" y="298" class="body">Refiner + LightVAE</text>
+  <text x="300" y="340" class="value">384 × 640</text>
+  <text x="300" y="377" class="note">avatar-size 的含义</text>
+  <path d="M500 337H523" class="arrow"/>
+  <rect x="534" y="264" width="214" height="146" rx="12" fill="#0f766e"/>
+  <text x="554" y="298" class="body" style="fill:#fffdf8">NanoVSR 2×</text>
+  <text x="554" y="340" class="value" style="fill:#fffdf8">768 × 1280</text>
+  <text x="554" y="377" class="note" style="fill:#e0eee7">最终交付画面</text>
+  <text x="52" y="442" class="note">latent 空间：主干 12 × 20 → Refiner 24 × 40 → 解码为像素</text>
+
+  <rect x="28" y="492" width="744" height="350" rx="18" fill="#fffdf8" stroke="#d6ddd4"/>
+  <text x="52" y="532" class="heading">Vidu S3 NVFP4</text>
+  <text x="52" y="565" class="note">microbluey · res384 · 两条不同的后处理路线</text>
+  <rect x="52" y="623" width="194" height="145" rx="12" fill="#e4eee8"/>
+  <text x="72" y="658" class="body">Avatar Mini</text>
+  <text x="72" y="700" class="value">288 × 512</text>
+  <text x="72" y="737" class="note">主干生成尺寸</text>
+  <path d="M246 695H268V634H290" class="arrow"/>
+  <path d="M268 695V746H290" class="warm-arrow"/>
+  <rect x="302" y="592" width="446" height="96" rx="12" fill="#e4eee8"/>
+  <text x="322" y="625" class="body">官方 Refiner + LightVAE</text>
+  <text x="322" y="665" class="value green">576 × 1024</text>
+  <text x="522" y="663" class="note">生成式精修</text>
+  <rect x="302" y="710" width="446" height="106" rx="12" fill="#f4e7dd"/>
+  <text x="322" y="743" class="body">LightVAE → AnimeVideo-v3</text>
+  <text x="322" y="780" class="body warm">288 × 512 → 576 × 1024</text>
+  <text x="322" y="805" class="note">轻量超分替代；画质路径不同</text>
+
+  <line x1="36" y1="879" x2="764" y2="879" stroke="#cdd6cc"/>
+  <text x="36" y="917" class="heading">先对齐主干尺寸，再比较精度与流水线</text>
+  <text x="36" y="952" class="note">图中主干像素数相差 2.4×；不能由此直接推算耗时比例。</text>
+</svg>

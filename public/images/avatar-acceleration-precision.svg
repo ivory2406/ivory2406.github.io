@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000" viewBox="0 0 800 1000" role="img" aria-labelledby="title desc">
+  <title id="title">LocAvatar 与 NVFP4 的存储精度和计算精度</title>
+  <desc id="desc">LocAvatar 主干 INT4 文件可在加载时展开成 BF16 权重缓存，以 BF16 计算；或转换为 MXFP8 权重缓存，配合运行时 FP8 激活计算。Vidu S3 NVFP4 将官方 INT8 权重一次转换为打包的 NVFP4，运行时将 BF16 激活动态量化，以 W4A4 scaled_mm 计算并输出 BF16。这些都是权重和算子路径优化，不是把历史 KV 缓存卸载到磁盘。只有适配的层采用这些低精度路径。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#0f766e"/></marker>
+    <marker id="warm-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0 0L8 4L0 8Z" fill="#bb5a2a"/></marker>
+    <style>text{font-family:system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#18201d}.title{font-size:30px;font-weight:650}.heading{font-size:24px;font-weight:650}.body{font-size:20px}.note{font-size:18px;fill:#52675c}.kicker{font-size:17px;font-weight:650;letter-spacing:1px;fill:#0f766e}.arrow{fill:none;stroke:#0f766e;stroke-width:2.5;marker-end:url(#arrow)}.warm-arrow{fill:none;stroke:#bb5a2a;stroke-width:2.5;marker-end:url(#warm-arrow)}</style>
+  </defs>
+  <rect width="800" height="1000" rx="24" fill="#f5f0e6"/>
+  <text x="36" y="46" class="kicker">PRECISION / WEIGHTS &amp; COMPUTE</text>
+  <text x="36" y="92" class="title">文件存几位，计算不一定就用几位</text>
+  <text x="36" y="128" class="body">把一次性的权重转换，与每次推理的计算分开看。</text>
+
+  <rect x="28" y="166" width="744" height="306" rx="18" fill="#fffdf8" stroke="#d6ddd4"/>
+  <text x="52" y="206" class="heading">LocAvatar 主干的两种缓存路径</text>
+  <text x="52" y="241" class="note">权重文件</text>
+  <text x="286" y="241" class="note">加载时准备</text>
+  <text x="554" y="241" class="note">运行时计算</text>
+  <rect x="52" y="288" width="174" height="116" rx="12" fill="#f5f0e6"/>
+  <text x="76" y="331" class="heading">INT4</text>
+  <text x="76" y="368" class="note">紧凑打包权重</text>
+  <path d="M226 345H249V295H272" class="arrow"/>
+  <path d="M249 345V387H272" class="arrow"/>
+  <rect x="284" y="263" width="220" height="72" rx="11" fill="#e4eee8"/>
+  <text x="304" y="293" class="body">展开为 BF16 缓存</text>
+  <text x="304" y="319" class="note">免重复反量化</text>
+  <path d="M504 299H534" class="arrow"/>
+  <text x="551" y="305" class="body">BF16 GEMM</text>
+  <rect x="284" y="355" width="220" height="72" rx="11" fill="#e4eee8"/>
+  <text x="304" y="385" class="body">转为 MXFP8 缓存</text>
+  <text x="304" y="411" class="note">权重保留块缩放因子</text>
+  <path d="M504 391H534" class="arrow"/>
+  <text x="551" y="383" class="body">FP8 × FP8</text>
+  <text x="551" y="410" class="note">激活动态量化</text>
+  <text x="52" y="454" class="note">Refiner 文件使用 INT8；上图聚焦主干中适配的投影层。</text>
+
+  <rect x="28" y="496" width="744" height="364" rx="18" fill="#fffdf8" stroke="#d6ddd4"/>
+  <text x="52" y="536" class="heading">Vidu S3 NVFP4 的 W4A4 路径</text>
+  <text x="52" y="570" class="note">一次转换：官方 INT8 → 反量化 → NVFP4 打包与缩放</text>
+  <rect x="52" y="596" width="300" height="87" rx="12" fill="#e4eee8"/>
+  <text x="74" y="631" class="body">NVFP4 权重</text>
+  <text x="74" y="660" class="note">可持久化，后续直接加载</text>
+  <rect x="448" y="596" width="300" height="87" rx="12" fill="#f4e7dd"/>
+  <text x="470" y="631" class="body">BF16 激活 → NVFP4</text>
+  <text x="470" y="660" class="note">每次前向动态量化、打包</text>
+  <path d="M202 683V706H332V727" class="arrow"/>
+  <path d="M598 683V706H468V727" class="warm-arrow"/>
+  <rect x="228" y="739" width="344" height="70" rx="12" fill="#0f766e"/>
+  <text x="400" y="770" text-anchor="middle" class="body" style="fill:#fffdf8">W4A4 · scaled_mm</text>
+  <text x="400" y="797" text-anchor="middle" class="note" style="fill:#e0eee7">块缩放 FP4 矩阵乘 → BF16 结果</text>
+  <text x="52" y="840" class="note">FP4 为浮点格式，区别于 INT4；未适配的层保留原有精度。</text>
+
+  <text x="36" y="911" class="heading">权重缓存 ≠ 历史 KV</text>
+  <text x="36" y="948" class="note">前者减少格式转换与加载成本；后者复用已生成片段的状态。</text>
+</svg>
