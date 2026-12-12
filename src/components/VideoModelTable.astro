@@ -1,0 +1,154 @@
+---
+import snapshot from "../data/video-ranking-2026-12-12.json";
+
+const { text, image, requests, families, releases } = snapshot;
+const profiles: Record<string, { tech: string; detail: string; url: string }> = snapshot.profiles;
+const filters = [
+  ["releases", "全部版本"], ["families", "基模家族"], ["text", "文生前十"],
+  ["image", "图生前十"], ["hot", "调用前十"], ["plans", "发布计划"],
+];
+const rows = releases.map((release, index) => {
+  const { model } = release;
+  const t = text.find(row => row.model === model);
+  const i = image.find(row => row.model === model);
+  const usage = requests.find(row => (row.profile || row.name) === model);
+  const family = families.indexOf(model) + 1;
+  const plan = ["已预告", "待确认"].includes(release.status) || model === "MAGI-2";
+  return { ...release, index, t, i, usage, family, plan, profile: profiles[model] };
+});
+---
+<section class="comparison" aria-labelledby="releases">
+  {filters.slice(1).map(([id]) => <span id={id} class="jump" aria-hidden="true"></span>)}
+  <h2 id="releases">视频模型与发布计划总表</h2>
+  <p>每个版本独占一行。选择榜单可按该项排名查看前十，也可以搜索厂商或模型，直接比较同系列的版本。</p>
+  <div class="toolbar">
+    <div class="views" aria-label="切换榜单" role="group">
+      {filters.map(([id, label]) => <a href={"#" + id} data-view={id} aria-current={id === "releases" ? "true" : undefined}>{label}</a>)}
+    </div>
+    <label><input type="search" aria-label="搜索模型或厂商" placeholder="搜索模型或厂商" /></label>
+    <output aria-live="polite">{rows.length} 项</output>
+  </div>
+  <p class="guide">2026-12-12 快照 · 文生与图生均为有声榜，分数下方为可能名次。横向滑动可查看技术细节，点击模型名可打开资料。</p>
+  <div class="viewport" tabindex="0" role="region" aria-label="模型对照表，可上下及左右滚动">
+    <table aria-label="模型发布状态、质量排名、热度、价格和技术对照">
+      <thead>
+        <tr>
+          <th scope="col">模型 / 厂商</th>
+          <th scope="col">发布进度<small>时间</small></th>
+          <th scope="col">文生视频<small>名次 · Elo</small></th>
+          <th scope="col">图生视频<small>名次 · Elo</small></th>
+          <th scope="col">调用热度<small>七天 · 环比</small></th>
+          <th scope="col">美元 / 分钟<small>AA 估算</small></th>
+          <th scope="col">技术路线、优势与计划</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(r => (
+          <tr data-releases={r.index+1} data-families={r.family} data-text={r.t?.rank}
+              data-image={r.i?.rank} data-hot={r.usage?.rank} data-plans={r.plan ? r.index+1 : 0}
+              data-search={[r.model,r.vendor,r.usage?.name].join(" ").toLowerCase()}>
+            <th scope="row">
+              <a href={r.profile.url}>{r.model.replace("Dreamina ","")}</a>
+              <small>{r.vendor}</small>
+              {r.family > 0 && <span class="family-index">家族 #{r.family}</span>}
+            </th>
+            <td><span class:list={["state", {pending: ["已预告","待确认","匿名评测","无公开 API"].includes(r.status)}]}>{r.status}</span><small>{r.date}</small></td>
+            {[r.t,r.i].map(item => <td>{item ? <><strong>#{item.rank}</strong><br/>{item.score}<small>范围 {item.range}</small></> : "—"}</td>)}
+            <td>{r.usage ? <><strong>#{r.usage.rank}</strong><br/>{r.usage.k}K<small>{r.usage.change}</small></> : "—"}</td>
+            <td>{r.t && r.i && r.t.price !== r.i.price
+              ? <>文 {r.t.price}<br/>图 {r.i.price}</>
+              : (r.t?.price ?? r.i?.price ?? "—")}</td>
+            <td>
+              <strong>{r.profile.tech}</strong><br/>{r.profile.detail}
+              {r.model === "Dreamina Seedance 2.5 Flash (720p)" && <small><a href="https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh">11 月公告</a> · doubao-seedance-2-5-flash-261115</small>}
+              {r.model === "Dreamina Seedance 2.5" && <small><a href="https://docs.byteplus.com/en/docs/ModelArk/seedance-2-5">标准版与 Flash 能力对照</a></small>}
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    <p class="empty" hidden>当前视图没有匹配项。清除搜索词或切换到全部版本。</p>
+  </div>
+  <p class="guide">“—”表示本次快照未列出该项数据。调用量只覆盖 OpenRouter 前十，K 为千次。月份取自 AA 的 Released 栏或厂商公告，未定档的版本不计入排名。不同任务价格不同时分列文生和图生。</p>
+</section>
+
+<script>
+  const section = document.querySelector<HTMLElement>(".comparison")!;
+  const links = Array.from(section.querySelectorAll<HTMLAnchorElement>("[data-view]"));
+  const field = section.querySelector("input")!;
+  const viewport = section.querySelector<HTMLElement>(".viewport")!;
+  const body = section.querySelector("tbody")!;
+  const rows = Array.from(body.rows);
+  const normalize = (s: string) => s.toLowerCase().replace(/[\s.-]/g, "");
+  function render() {
+    const view = links.find(link => link.hash === location.hash)?.dataset.view || "releases";
+    const term = normalize(field.value);
+    const rank = (row: HTMLTableRowElement) => Number(row.dataset[view] || 0);
+    const limit = view === "releases" || view === "plans" ? Infinity : 10;
+    const visible = rows.filter(row => rank(row) > 0 && rank(row) <= limit && normalize(row.dataset.search!).includes(term));
+    visible.sort((a,b) => rank(a) - rank(b));
+    body.replaceChildren(...visible);
+    section.querySelector("output")!.value = visible.length + " 项";
+    section.querySelector<HTMLElement>(".empty")!.hidden = visible.length > 0;
+    links.forEach(link => link.setAttribute("aria-current", String(link.dataset.view === view)));
+    viewport.scrollTo(0,0);
+  }
+  function openView() {
+    if (!links.some(link => link.hash === location.hash)) {
+      if (!location.hash) render();
+      return;
+    }
+    field.value = "";
+    render();
+    document.getElementById("releases")!.scrollIntoView({behavior:"instant"});
+  }
+  field.addEventListener("input", render);
+  links.forEach(link => link.addEventListener("click", event => {
+    if (link.hash === location.hash) {
+      event.preventDefault();
+      openView();
+    }
+  }));
+  window.addEventListener("hashchange", openView);
+  openView();
+</script>
+<style>
+  .comparison { position:relative; margin-top:2rem; }
+  .comparison h2 { margin-top:0; }
+  .jump { position:absolute; top:0; scroll-margin-top:100px; }
+  .toolbar,.views { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+  .toolbar { gap:10px; }
+  .views { margin-right:auto; }
+  .views a,input { padding:7px 11px; border:1px solid var(--line); background:var(--paper-strong); border-radius:8px; font-size:.82rem; text-decoration:none; color:var(--ink-soft); }
+  .views a[aria-current="true"] { color:white; background:var(--accent-dark); border-color:var(--accent-dark); }
+  .views a:hover { border-color:var(--accent); }
+  input { width:175px; }
+  output { font-size:.84rem; font-variant-numeric:tabular-nums; }
+  .comparison .guide { font-size:.81rem; color:var(--ink-soft); margin:10px 0; }
+  .viewport { overflow:auto; max-height:clamp(330px,66svh,760px); background:var(--paper-strong); border:1px solid var(--line); border-radius:14px; }
+  .viewport table { display:table; overflow:visible; table-layout:fixed; border-collapse:separate; border-spacing:0; margin:0; min-width:973px; font-variant-numeric:tabular-nums; }
+  .viewport td,.viewport th { min-width:0; padding:12px 10px; border:none; border-bottom:1px solid var(--line); background:var(--paper-strong); vertical-align:top; font-size:.83rem; line-height:1.6; }
+  .viewport thead th { position:sticky; top:0; z-index:2; background:var(--paper-muted); vertical-align:middle; }
+  .viewport tr>:first-child { position:sticky; left:0; z-index:1; width:155px; box-shadow:1px 0 var(--line); padding-left:14px; }
+  .viewport thead th:first-child { z-index:3; }
+  .viewport tr>:nth-child(2) { width:117px; }
+  .viewport tr>:nth-child(3),.viewport tr>:nth-child(4) { width:99px; }
+  .viewport tr>:nth-child(5) { width:94px; }
+  .viewport tr>:nth-child(6) { width:105px; }
+  .viewport tbody tr:hover>* { background:#f3f7f2; }
+  .viewport small { display:block; margin-top:3px; font-size:.75rem; color:var(--ink-soft); font-weight:400; overflow-wrap:anywhere; }
+  .viewport a { color:var(--accent-dark); font-weight:700; }
+  .family-index { font-size:.72rem; font-weight:500; color:#905022; }
+  .state { display:inline-block; font-size:.75rem; font-weight:650; padding:2px 7px; border-radius:6px; background:var(--accent-soft); color:var(--accent-dark); }
+  .pending { background:var(--warm-soft); color:#8b441f; }
+  .empty { text-align:center; padding:18px; }
+  @media(max-width:650px){
+    .viewport tr>:first-child { width:116px; padding-left:9px; overflow-wrap:anywhere; }
+    .viewport table { min-width:922px; }
+    .viewport tr>:nth-child(2) { width:104px; }
+    .views { display:grid; width:100%; grid-template-columns:repeat(3,1fr); text-align:center; }
+    .views a { padding:9px 2px; }
+    label { flex:1; min-width:0; }
+    input { width:100%; font-size:1rem; }
+  }
+</style>

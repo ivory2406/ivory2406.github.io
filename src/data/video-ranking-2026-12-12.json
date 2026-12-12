@@ -32,7 +32,7 @@
     },
     "Dreamina Seedance 2.5": {
       "tech": "音视频联合生成",
-      "detail": "单次最长 30 秒，支持多轮延长、多模态参考和编辑。适合连续叙事与按镜头改稿。",
+      "detail": "单次最长 30 秒，最多参考 30 张图。支持样片模式、多轮延长和编辑，适合连续叙事。",
       "url": "https://seed.bytedance.com/en/seedance2_5/"
     },
     "FLUX 3 Max": {
@@ -52,7 +52,7 @@
     },
     "MAGI-2": {
       "tech": "单流 Transformer + MoE",
-      "detail": "正式版总参数 480B，激活约 28B。音视频共用主干，支持多参考和最长 30 秒输出，适合复杂构图。",
+      "detail": "480B 总参数，激活约 28B。单流主干联合生成音视频，最长 30 秒。团队预告后续开源和技术报告，权重范围与日期待定。",
       "url": "https://sand.ai/blog/magi-2/"
     },
     "HeyGen Video 1": {
@@ -82,7 +82,7 @@
     },
     "Dreamina Seedance 2.5 Flash (720p)": {
       "tech": "轻量生成版本",
-      "detail": "提供 480p 和 720p 输出，适合快速预览。AA 取 720p 版本。",
+      "detail": "480p / 720p，最多参考 10 张图。支持首尾帧、全模态参考、编辑和延长，不支持样片模式。AA 测试采用 720p。",
       "url": "https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh"
     },
     "Grok Imagine Video 1.5": {
@@ -104,6 +104,46 @@
       "tech": "多素材参考与编辑",
       "detail": "单次最长 45 秒，24 fps，最高 1080p。最多 50 张图、10 段视频、10 段音频，适合多素材叙事、编辑与续写。",
       "url": "https://help.aliyun.com/zh/model-studio/happywan-guide"
+    },
+    "Seedance 3.0": {
+      "tech": "发布待确认",
+      "detail": "截至快照日未见官方定档。没有公开材料能将匿名参评的 Kung Fu Santa Preview 归为该版本。",
+      "url": "https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh"
+    },
+    "Agnes Video 3.0 正式版": {
+      "tech": "正式版预告",
+      "detail": "计划通过 API 与 Pavo 发布，重点改善图生、多素材参考和长视频的镜头衔接。预览版成绩单列。",
+      "url": "https://www.prnewswire.com/apac/news-releases/agnes-video-3-0-preview-ranks-1-on-the-artificial-analysis-text-to-video-leaderboard-302964476.html"
+    },
+    "FLUX 3 Dev": {
+      "tech": "主干权重预告",
+      "detail": "计划开放多模态主干权重。已开放的 FLUX 3 Action 是另一个版本。",
+      "url": "https://bfl.ai/models/flux-3-video"
+    },
+    "Seedance 2.0 Mini": {
+      "tech": "轻量多参考",
+      "detail": "支持图、视频和音频参考，可用首尾帧限定动作，适合低成本分镜试作。",
+      "url": "https://openrouter.ai/collections/video-models"
+    },
+    "Veo 3.1 Lite": {
+      "tech": "轻量音画生成",
+      "detail": "支持 720p、1080p 短片和同步音频，适合批量生成。",
+      "url": "https://openrouter.ai/collections/video-models"
+    },
+    "Veo 3.1 Fast": {
+      "tech": "快速生成",
+      "detail": "支持首尾帧条件和同步音频，可用于快速验证转场。",
+      "url": "https://openrouter.ai/collections/video-models"
+    },
+    "Grok Imagine Video 1.5 Lite": {
+      "tech": "模型蒸馏",
+      "detail": "由 1.5 蒸馏，侧重速度与成本。1080p 输出由 720p 放大。",
+      "url": "https://openrouter.ai/collections/video-models"
+    },
+    "MAGI-2 Preview": {
+      "tech": "开放预览权重",
+      "detail": "早期预览版约 114B 总参数，激活约 6B。正式版的规模与评测结果单独列出。",
+      "url": "https://github.com/SandAI-org/MAGI-2-preview"
     }
   },
   "families": [
@@ -197,11 +237,25 @@
       "price": "$4.80"
     },
     {
+      "rank": 12,
+      "model": "HeyGen Video 1",
+      "range": "7-13",
+      "score": "1147±11",
+      "price": "$2.40"
+    },
+    {
       "rank": 13,
       "model": "Kling 4.0",
       "range": "7-16",
       "score": "1143±13",
       "price": "$12.60"
+    },
+    {
+      "rank": 14,
+      "model": "Dreamina Seedance 2.0",
+      "range": "12-17",
+      "score": "1135±11",
+      "price": "$22.45"
     },
     {
       "rank": 15,
@@ -237,6 +291,34 @@
       "range": "22-24",
       "score": "1046±11",
       "price": "$10.80"
+    },
+    {
+      "rank": 25,
+      "model": "MAGI-2 Preview",
+      "range": "24-27",
+      "score": "1035±11",
+      "price": "待开放"
+    },
+    {
+      "rank": 30,
+      "model": "Grok Imagine Video 1.5 Lite",
+      "range": "30-31",
+      "score": "988±11",
+      "price": "$8.40"
+    },
+    {
+      "rank": 33,
+      "model": "Veo 3.1 Fast",
+      "range": "32-34",
+      "score": "952±12",
+      "price": "$7.20"
+    },
+    {
+      "rank": 34,
+      "model": "Veo 3.1 Lite",
+      "range": "32-34",
+      "score": "951±12",
+      "price": "$4.80"
     }
   ],
   "image": [
@@ -311,11 +393,25 @@
       "price": "$9.00"
     },
     {
+      "rank": 12,
+      "model": "Hyperflow H3",
+      "range": "9-15",
+      "score": "1120±12",
+      "price": "$9.00"
+    },
+    {
       "rank": 13,
       "model": "SkyReels V4",
       "range": "9-15",
       "score": "1120±12",
       "price": "$21.00"
+    },
+    {
+      "rank": 14,
+      "model": "MiniMax H3 Max",
+      "range": "12-17",
+      "score": "1113±12",
+      "price": "$9.60"
     },
     {
       "rank": 17,
@@ -339,6 +435,13 @@
       "price": "$14.40"
     },
     {
+      "rank": 22,
+      "model": "FLUX 3 Max",
+      "range": "21-23",
+      "score": "1063±12",
+      "price": "$8.70"
+    },
+    {
       "rank": 24,
       "model": "Grok Imagine Video 1.5",
       "range": "23-26",
@@ -351,6 +454,34 @@
       "range": "25-27",
       "score": "1034±12",
       "price": "$10.80"
+    },
+    {
+      "rank": 31,
+      "model": "Grok Imagine Video 1.5 Lite",
+      "range": "30-31",
+      "score": "990±13",
+      "price": "$8.40"
+    },
+    {
+      "rank": 32,
+      "model": "MAGI-2 Preview",
+      "range": "32",
+      "score": "965±13",
+      "price": "待开放"
+    },
+    {
+      "rank": 34,
+      "model": "Veo 3.1 Lite",
+      "range": "34-37",
+      "score": "933±13",
+      "price": "$4.80"
+    },
+    {
+      "rank": 36,
+      "model": "Veo 3.1 Fast",
+      "range": "34-37",
+      "score": "929±13",
+      "price": "$7.20"
     }
   ],
   "requests": [
@@ -433,6 +564,182 @@
       "change": "+11%",
       "profile": "Dreamina Seedance 2.5 Flash (720p)",
       "brief": "480p、720p 预览与轻量制作"
+    }
+  ],
+  "releases": [
+    {
+      "model": "Dreamina Seedance 2.5",
+      "vendor": "字节跳动",
+      "status": "已发布",
+      "date": "2026-07-31"
+    },
+    {
+      "model": "Dreamina Seedance 2.5 Flash (720p)",
+      "vendor": "字节跳动",
+      "status": "已发布",
+      "date": "2026-11"
+    },
+    {
+      "model": "Seedance 3.0",
+      "vendor": "字节跳动",
+      "status": "待确认",
+      "date": "未定档"
+    },
+    {
+      "model": "HappyWan",
+      "vendor": "阿里",
+      "status": "可调用",
+      "date": "2026-12"
+    },
+    {
+      "model": "Wan 3.0",
+      "vendor": "阿里",
+      "status": "可调用",
+      "date": "2026-08"
+    },
+    {
+      "model": "HappyHorse-1.1",
+      "vendor": "阿里",
+      "status": "可调用",
+      "date": "2026-06"
+    },
+    {
+      "model": "Agnes Video 3.0 Preview",
+      "vendor": "Agnes AI",
+      "status": "可预览",
+      "date": "2026-12"
+    },
+    {
+      "model": "Agnes Video 3.0 正式版",
+      "vendor": "Agnes AI",
+      "status": "已预告",
+      "date": "2026-12-11 预告"
+    },
+    {
+      "model": "MAGI-2",
+      "vendor": "Sand.ai",
+      "status": "已发布",
+      "date": "2026-11-24"
+    },
+    {
+      "model": "MAGI-2 Preview",
+      "vendor": "Sand.ai",
+      "status": "开放权重",
+      "date": "2026-09"
+    },
+    {
+      "model": "FLUX 3 Dev",
+      "vendor": "Black Forest Labs",
+      "status": "已预告",
+      "date": "日期待定"
+    },
+    {
+      "model": "Kung Fu Santa Preview",
+      "vendor": "厂商未公开",
+      "status": "匿名评测",
+      "date": "日期待定"
+    },
+    {
+      "model": "Dreamina Seedance 2.0",
+      "vendor": "字节跳动",
+      "status": "可调用",
+      "date": "2026-03"
+    },
+    {
+      "model": "Seedance 2.0 Mini",
+      "vendor": "字节跳动",
+      "status": "可调用",
+      "date": "月份未列"
+    },
+    {
+      "model": "MiniMax H3 (768p)",
+      "vendor": "MiniMax",
+      "status": "开放权重",
+      "date": "2026-07"
+    },
+    {
+      "model": "Hyperflow H3",
+      "vendor": "Video Rebirth",
+      "status": "开放 LoRA",
+      "date": "2026-09"
+    },
+    {
+      "model": "MiniMax H3 Max",
+      "vendor": "fal",
+      "status": "可调用",
+      "date": "2026-08"
+    },
+    {
+      "model": "Utopai X",
+      "vendor": "Utopai Studios",
+      "status": "无公开 API",
+      "date": "2026-09"
+    },
+    {
+      "model": "FLUX 3",
+      "vendor": "Black Forest Labs",
+      "status": "可调用",
+      "date": "2026-07"
+    },
+    {
+      "model": "FLUX 3 Max",
+      "vendor": "fal × BFL",
+      "status": "可调用",
+      "date": "2026-10"
+    },
+    {
+      "model": "Gemini Omni Flash 1.2",
+      "vendor": "Google",
+      "status": "可调用",
+      "date": "2026-11"
+    },
+    {
+      "model": "Veo 3.1 Fast",
+      "vendor": "Google",
+      "status": "可调用",
+      "date": "2026-01"
+    },
+    {
+      "model": "Veo 3.1 Lite",
+      "vendor": "Google",
+      "status": "可调用",
+      "date": "2026-03"
+    },
+    {
+      "model": "Kling 4.0",
+      "vendor": "快手",
+      "status": "可调用",
+      "date": "2026-10"
+    },
+    {
+      "model": "SkyReels V4",
+      "vendor": "Skywork AI",
+      "status": "可调用",
+      "date": "2026-03"
+    },
+    {
+      "model": "Grok Imagine Video 1.5",
+      "vendor": "xAI",
+      "status": "可调用",
+      "date": "2026-05"
+    },
+    {
+      "model": "Grok Imagine Video 1.5 Lite",
+      "vendor": "xAI",
+      "status": "可调用",
+      "date": "2026-08"
+    },
+    {
+      "model": "Boreal-H3",
+      "vendor": "Creatify",
+      "status": "可调用",
+      "date": "2026-10"
+    },
+    {
+      "model": "HeyGen Video 1",
+      "vendor": "HeyGen",
+      "status": "可调用",
+      "date": "2026-10"
     }
   ]
 }
