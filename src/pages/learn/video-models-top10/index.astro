@@ -1,0 +1,163 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import snapshot from "../../../data/video-ranking-2026-12-12.json";
+
+const { text, image, families, requests } = snapshot;
+const profiles: Record<string, { tech: string; detail: string; url: string }> = snapshot.profiles;
+const toc = [
+  ["elo", "Elo 排名怎么看"],
+  ["families", "基模家族 Top 10"],
+  ["text", "有声文生视频 Top 10"],
+  ["image", "有声图生视频 Top 10"],
+  ["usage", "七天调用热度 Top 10"],
+  ["releases", "Seedance 新版与厂商计划"],
+].map(([slug, title]) => ({ slug, text: title, depth: 2 }));
+const boards = [
+  { id: "text", title: toc[2].text, rows: text.slice(0, 10), path: "text-to-video",
+    intro: "同一句提示词，评审同时听声音、看画面。前十里有五席属于 MiniMax H3 及其衍生版本。第 1 名 Agnes 和第 2 名 Utopai X 都在这个底座上做了后训练。" },
+  { id: "image", title: toc[3].text, rows: image.slice(0, 10), path: "image-to-video",
+    intro: "给定首帧后，模型还要保留人物、商品和场景特征。MAGI-2 从文生第 11 升到图生第 2，Wan 3.0 则从第 3 到第 17。做商品图转视频时，更值得先试这一榜的候选。" },
+];
+const top = text.slice(0, 5).map(row => {
+  const [score, delta] = row.score.split("±").map(Number);
+  return { ...row, low: score - delta, high: score + delta };
+});
+const min = 1140, max = 1190;
+---
+<ArticleLayout
+  title="视频生成基模 Top 10"
+  description="从 HappyWan、Wan 3.0 到 Seedance 2.5，分开看文生视频、图生视频与实际调用热度。用同一组盲评结果读懂 Elo 和排名区间。"
+  chapter="14" eyebrow="视频生成 / 2026 年 12 月榜单" updated="2026-12-12"
+  readingTime="约 9 分钟" difficulty="模型选型" tags={["Elo", "HappyWan", "Seedance", "MiniMax H3"]} toc={toc}
+>
+  <p><strong>只给一段文字、给定首帧、批量生成短片，三种任务会选出不同的模型。</strong>Wan 3.0 在有声文生视频排第 3，在有声图生视频排第 17，同时位居 OpenRouter 七天请求量榜首。拿一张产品图做广告时，值得先把 MAGI-2 和 Seedance 2.5 放入对照组。</p>
+  <nav class="links" aria-label="直达榜单">{toc.slice(1).map(item => <a href={"#" + item.slug}>{item.text.replace(" Top 10","")}</a>)}</nav>
+  <blockquote><strong>HappyWan 哪一项排第 9？</strong> 它在 OpenRouter 七天内约有 1.9 万次请求，使用热度第 9。本期两张 AA 有声质量榜均未列出 HappyWan。阿里将它与 Wan 3.0、HappyHorse 1.1 分别列为不同型号。<a href="https://help.aliyun.com/zh/model-studio/video-generate-edit-model">查看型号区别</a>。</blockquote>
+
+  <h2 id="elo">{toc[0].text}</h2>
+  <p>想象评审收到同一句提示词生成的两段视频，画面上看不到厂商和模型名。评审选出更喜欢的一段。Artificial Analysis（AA）汇总所有配对结果，用 Bradley–Terry 模型估算相对偏好，再换算为 Elo 分数，从高到低排列。对手的实力也会影响估计结果。</p>
+  <p>AA 把每个赛道的 Kling 3.0 1080p (Pro) 定为 1000 分。<strong>同榜分差有意义，分数没有满分。</strong> 1200 分不能解释为比 1000 分画质好 20%。有声、无声、文生和图生各自独立计分。<a href="https://artificialanalysis.ai/methodology/video">AA 评测方法</a></p>
+  <figure class="panel">
+    <figcaption>有声文生视频前五名的 95% 置信区间</figcaption>
+    <p class="note">圆点为 Elo 估计值，横线为区间。横轴只展示 1140–1190 分。</p>
+    <div class="interval axis" aria-hidden="true"><span></span><div>{[1140,1150,1160,1170,1180,1190].map(x=><span>{x}</span>)}</div><span>Elo</span></div>
+    {top.map(row => <div class="interval">
+      <span>{row.model}</span>
+      <div class="rail" aria-hidden="true"><i style={{left: ((row.low - min) / (max - min) * 100) + "%", width: ((row.high-row.low)/(max-min)*100) + "%"}}></i></div>
+      <strong>{row.score}</strong>
+    </div>)}
+  </figure>
+  <p>例如第 1 名 Agnes 为 1175 ± 12，第 3 名 Wan 为 1171 ± 11。两者只差 4 分，区间明显重叠。AA 给出的可能名次分别为第 1–4 和第 1–5。仅凭这 4 分，很难断定哪个模型能在自己的素材上稳定胜出。下表的名次范围来自 AA 对整体排名的模拟。</p>
+
+  <h2 id="families">{toc[1].text}</h2>
+  <p>为了方便选择底座，按有声文生视频的顺序，去掉明确标注的衍生模型和匿名预览，同一公开命名系列保留排名最高的一版。左侧序号是本文整理的家族顺序，文生和图生列保留 AA 原始名次。闭源型号的底层权重关系以厂商披露为限。</p>
+  <div class="families">
+    {families.map((model, idx) => {
+      const t = text.find(x=>x.model===model)!;
+      const img = image.find(x=>x.model===model)!;
+      const use = requests.find(x=>x.profile===model);
+      const p = profiles[model];
+      return <div class="family">
+        <span class="num">{String(idx + 1).padStart(2,"0")}</span>
+        <div><a href={p.url}>{model}</a>
+          <div class="stats"><span>文生 #{t.rank} · {t.score}</span><span>图生 #{img.rank}</span><span>热度 {use ? "#" + use.rank : "—"}</span></div>
+          <p><strong>{p.tech}</strong>　{p.detail}</p>
+        </div>
+      </div>
+    })}
+  </div>
+  <p class="note">热度取 OpenRouter 同版本请求名次。横线表示未进该平台前十或没有可对应的条目。点击模型名查看发布方资料。</p>
+
+  {boards.map(board=><section>
+    <h2 id={board.id}>{board.title}</h2>
+    <p>{board.intro}</p>
+    <div class="rankings" tabindex="0" role="region" aria-label={board.title}>
+      <table>
+        <thead><tr><th>名次</th><th>模型及技术路线</th><th>Elo ± 区间半宽</th><th>名次范围</th><th>美元 / 分钟</th></tr></thead>
+        <tbody>{board.rows.map(row=><tr>
+          <td>{row.rank}</td><td><a href={profiles[row.model].url}>{row.model}</a><small>{profiles[row.model].tech}</small></td>
+          <td>{row.score}</td><td>{row.range}</td><td>{row.price}</td>
+        </tr>)}</tbody>
+      </table>
+    </div>
+    <p class="note"><a href={"https://artificialanalysis.ai/video/leaderboard/" + board.path}>AA 原榜</a> · v2.1 / Overall / With Audio / All，含预览和衍生版本。价格按 AA 测试配置估算，输出规格可能不同。窄屏可横向查看。</p>
+    <details><summary>展开查看十个模型的技术细节和适用场景</summary>
+      <ol>{board.rows.map(row=><li><a href={profiles[row.model].url}>{row.model}</a>　{profiles[row.model].detail}</li>)}</ol>
+    </details>
+  </section>)}
+
+  <h2 id="usage">{toc[4].text}</h2>
+  <p>截至 2026 年 12 月 11 日的七天内，Seedance 2.0 Mini 的请求量约为 4.2 万次，环比增长 98%。同一家族的 2.5、2.5 Flash 也进入前十。这里按请求次数计，每条请求的时长、成功与否和用户身份都可能不同。</p>
+  <figure class="panel">
+    <figcaption>OpenRouter 视频生成请求量</figcaption>
+    <p class="note">条长按请求量从零起算。K 表示千次，末列为平台报告的环比变化。</p>
+    {requests.map(r=><div class="usage">
+      <span class="num">{r.rank}</span>
+      <div><a href={r.profile ? profiles[r.profile].url : "https://openrouter.ai/collections/video-models"}>{r.name}</a>
+        <div class="track"><span style={{width:(r.k/requests[0].k*100)+"%"}}></span></div><small>{r.brief}</small>
+      </div>
+      <strong>{r.k}K</strong><span>{r.change}</span>
+    </div>)}
+  </figure>
+  <p class="note">来源为 <a href="https://openrouter.ai/rankings/video">OpenRouter Video Rankings</a>，依据 <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> 翻译、整理并绘图。该平台的用量只能说明平台内的使用情况。AA 的评测样本量另有用途，不计入热度。</p>
+
+  <h2 id="releases">{toc[5].text}</h2>
+  <h3>字节已经发布 Seedance 2.5 Flash</h3>
+  <p>字节在 <a href="https://seed.bytedance.com/zh/blog/one-take-creation-flexible-referencing-introducing-seedance-2-5">7 月 31 日发布 Seedance 2.5</a>，重点是 30 秒叙事、多模态参考和编辑。<a href="https://docs.volcengine.com/docs/ark/model-release-announcement?lang=zh">火山方舟 11 月发布公告</a>新增了 <code>doubao-seedance-2-5-flash-261115</code>。Flash 支持文生、首尾帧、全模态参考、编辑和延长，可输出 480p、720p，不支持样片模式。</p>
+  <p>做多角色短片时，标准版最多参考 30 张图，Flash 最多 10 张。按 AA 的图生视频配置，标准版排第 3，Flash 720p 排第 10，估算每分钟分别为 34.12 和 9 美元。初筛分镜可以先用 Flash，确定素材后再比较两版的主体一致性和返工次数。<a href="https://docs.byteplus.com/en/docs/ModelArk/seedance-2-5">版本能力对照</a></p>
+  <p><strong>截至 12 月 12 日，未查到字节正式公布 Seedance 3.0 的发布日期。</strong>AA 上的 Kung Fu Santa Preview 仍以代号参评，公开证据不足以把它归给字节。</p>
+  <h3>其他厂商公布了哪些计划</h3>
+  <ul>
+    <li><strong>阿里 HappyWan 已开放调用。</strong> 单次最长 45 秒，24 fps，最高 1080p。全模态参考最多可用 50 张图、10 段视频和 10 段音频，适合多素材叙事。<a href="https://help.aliyun.com/zh/model-studio/happywan-guide">调用指南</a></li>
+    <li><strong>Agnes AI 计划推出 Video 3.0 正式版。</strong> Preview 已提供 API。公司在 12 月 11 日公告中说，正式版将通过 API 与 Pavo 上线，重点继续改善图生视频、多素材参考和长视频镜头衔接。<a href={profiles["Agnes Video 3.0 Preview"].url}>发布方公告</a></li>
+    <li><strong>Sand.ai 预告 MAGI-2 后续开源与技术报告。</strong> 11 月 24 日介绍的正式版有 480B 总参数，约 28B 激活。现有 <a href="https://github.com/SandAI-org/MAGI-2-preview">Preview 仓库</a>对应早期 114B 版本。后续开放内容和权重范围仍待确认。<a href="https://sand.ai/blog/magi-2/">官方技术说明</a></li>
+    <li><strong>Black Forest Labs 计划开放 FLUX 3 Dev 多模态主干权重。</strong> 官网把已开放的 FLUX 3 Action 和仍在预告的 Dev 分开列出。<a href="https://bfl.ai/models/flux-3-video">官方进度</a></li>
+  </ul>
+  <p>上述三项预告均未给出确切日期。若要现在开始自部署研究，可以先看 <a href="https://huggingface.co/MiniMaxAI/MiniMax-H3">H3 基础权重</a>和 <a href="https://huggingface.co/VideoRebirthAI/hyperflow">HyperFlow 的 8 步蒸馏</a>。从短片生成转到实时交互时，建议另外测首块延迟和连续播放，参见<a href="/learn/avatar-acceleration/">数字人加速案例</a>。</p>
+  <p class="note">这是 2026 年 12 月 12 日整理的公开数据快照。技术说明来自各发布方，场景建议未做独立实测。上期可对照<a href="/learn/video-models-landscape/">12 月 3 日的视频生成模型地图</a>。</p>
+</ArticleLayout>
+<style>
+  .links,.stats{display:flex;flex-wrap:wrap;gap:8px 14px}
+  .links a,.stats,.note,small{font-size:.82rem;color:var(--ink-soft)}
+  .links a,.family a,summary{color:var(--accent-dark);font-weight:700}
+  .panel,.families,details,.rankings{background:var(--paper-strong);border:1px solid var(--line);border-radius:16px;margin:20px 0}
+  .panel,.families,details{padding:18px 22px}
+  figcaption{font-weight:750;font-size:1.08rem}
+  .panel p,.family p{margin:4px 0 10px}
+  .interval,.usage,.family{display:grid;align-items:center;gap:12px;font-variant-numeric:tabular-nums}
+  .interval{grid-template-columns:30% 1fr 85px;font-size:.85rem;padding:7px 0}
+  .interval strong,.axis>span:last-child,.usage>span:last-child{text-align:right}
+  .axis{color:var(--ink-faint);font-size:.72rem}
+  .axis div{display:flex;justify-content:space-between;margin:0 -13px}
+  .rail{height:16px;position:relative;background:repeating-linear-gradient(to right,var(--line) 0 1px,transparent 1px 20%);border-right:1px solid var(--line)}
+  .rail i{position:absolute;top:6px;height:4px;background:var(--accent);border-radius:5px}
+  .rail i::after{content:"";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);height:11px;width:11px;background:var(--accent-dark);border-radius:50%}
+  .family,.usage{padding:16px 0;align-items:baseline}
+  .family+.family,.usage+.usage{border-top:1px solid var(--line)}
+  .family{grid-template-columns:32px 1fr}
+  .num{font:italic 1.2rem Georgia,serif;color:var(--warm)}
+  .family p{font-size:.92rem;margin-bottom:0}
+  .stats{margin-top:3px;line-height:1.5}
+  .rankings{overflow-x:auto}
+  .rankings table{display:table;margin:0;min-width:625px;font-variant-numeric:tabular-nums}
+  .rankings th,.rankings td{min-width:0;border:0;border-bottom:1px solid var(--line);padding:9px 10px;font-size:.84rem;white-space:nowrap}
+  .rankings td:nth-child(2){white-space:normal}
+  .rankings tr:last-child td{border-bottom:none}
+  small{display:block;line-height:1.55}
+  .usage{grid-template-columns:24px minmax(0,1fr) 45px 64px;padding:12px 0;font-size:.92rem}
+  .usage strong{text-align:right}
+  .track{margin:7px 0;background:var(--paper-muted);border-radius:8px}
+  .track span{display:block;height:8px;border-radius:8px;background:var(--accent)}
+  summary{cursor:pointer}
+  code{overflow-wrap:anywhere}
+  @media(max-width:610px){
+    .panel,.families,details{padding:14px}
+    .interval{grid-template-columns:minmax(0,1fr) 72px;gap:3px 15px}
+    .interval:not(.axis)>span{grid-column:1/-1}
+    .axis>span:first-child{display:none}
+    .axis div{margin:0 -9px}
+    .usage{grid-template-columns:20px 1fr 35px 49px;gap:6px;font-size:.83rem}
+    .family{grid-template-columns:24px 1fr;gap:8px}
+    .stats{gap:4px 9px}
+  }
+</style>

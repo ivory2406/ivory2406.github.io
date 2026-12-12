@@ -88,12 +88,21 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <section class="topic-section shell" aria-labelledby="frontier-heading">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">Research notes / 2026.12.10</p>
+        <p class="eyebrow">Research notes / 2026.12.12</p>
         <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
       </div>
       <p>从 KV Cache 的位置与流动，到实时模型、视频生成与数字人加速。以架构图建立直觉，以版本和可比较的性能口径支持选型。</p>
     </div>
     <div class="topic-grid research-grid">
+      <div class="latest-research">
+        <LessonCard
+          href="/learn/video-models-top10/"
+          chapter="VIDEO / 2026.12.12"
+          title="视频生成基模 Top 10"
+          description="比较 HappyWan、Wan 3.0 与 Seedance 的盲评名次和调用量。读懂 Elo 分差，查看新版本与厂商发布计划。"
+          tags={["文生视频", "图生视频", "Elo", "调用热度"]}
+        />
+      </div>
       <LessonCard
         href="/learn/avatar-acceleration/"
         chapter="ENGINEERING / AVATAR"
@@ -221,6 +230,11 @@ import BaseLayout from "../layouts/BaseLayout.astro";
 
   .research-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .latest-research {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
 
   .topic-card {

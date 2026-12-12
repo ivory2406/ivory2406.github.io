@@ -1,0 +1,438 @@
+{
+  "profiles": {
+    "Agnes Video 3.0 Preview": {
+      "tech": "H3 后训练",
+      "detail": "精细标注动作、运镜和音效时点，再做监督微调和提示词扩写。适合验证声画同步与广告分镜。",
+      "url": "https://www.prnewswire.com/apac/news-releases/agnes-video-3-0-preview-ranks-1-on-the-artificial-analysis-text-to-video-leaderboard-302964476.html"
+    },
+    "Utopai X": {
+      "tech": "H3 后训练",
+      "detail": "把影视创作者反馈用于后训练和评估，关注镜头语言与叙事。AA 未列出公共 API。",
+      "url": "https://www.utopaistudios.com/en/pai/utopai-x"
+    },
+    "Wan 3.0": {
+      "tech": "多模态参考",
+      "detail": "单次最长 30 秒，30 fps。最多 20 份参考，支持文档或网页、首尾帧与音频，适合将产品资料转为短片。",
+      "url": "https://www.alibabacloud.com/help/en/model-studio/wan3-video-generation-guide"
+    },
+    "Kung Fu Santa Preview": {
+      "tech": "匿名预览",
+      "detail": "图生视频暂列第一。开发者与架构待披露，暂不归入任何已知模型家族。",
+      "url": "https://artificialanalysis.ai/video/leaderboard/image-to-video"
+    },
+    "MiniMax H3 (768p)": {
+      "tech": "开放基础权重",
+      "detail": "将多模态序列送入 Omni-Transformer，768p 基础权重可本地运行。完整工作流另含上下文处理与超分。适合二次训练。",
+      "url": "https://huggingface.co/MiniMaxAI/MiniMax-H3"
+    },
+    "Hyperflow H3": {
+      "tech": "H3 自蒸馏",
+      "detail": "通过无需训练数据的流自蒸馏得到 8 步 LoRA，适合研究如何缩短采样。",
+      "url": "https://huggingface.co/VideoRebirthAI/hyperflow"
+    },
+    "Dreamina Seedance 2.5": {
+      "tech": "音视频联合生成",
+      "detail": "单次最长 30 秒，支持多轮延长、多模态参考和编辑。适合连续叙事与按镜头改稿。",
+      "url": "https://seed.bytedance.com/en/seedance2_5/"
+    },
+    "FLUX 3 Max": {
+      "tech": "FLUX 3 后训练",
+      "detail": "fal 与 BFL 合作进行后训练和推理优化，兼顾运动连贯性、指令遵循和生成速度。",
+      "url": "https://fal.ai/blog/introducing-flux-3-max-by-fal"
+    },
+    "Gemini Omni Flash 1.2": {
+      "tech": "对话式编辑",
+      "detail": "将 Gemini 理解能力与生成模型结合，可通过多轮对话修改画面，适合反复调整局部细节。",
+      "url": "https://deepmind.google/models/model-cards/gemini-omni-1-2-flash/"
+    },
+    "MiniMax H3 Max": {
+      "tech": "H3 后训练",
+      "detail": "fal 使用扩散模型后训练与强化学习，再优化推理服务。适合验证高频迭代的等待时间。",
+      "url": "https://fal.ai/blog/h3-max-built-with-fal-inference-and-training"
+    },
+    "MAGI-2": {
+      "tech": "单流 Transformer + MoE",
+      "detail": "正式版总参数 480B，激活约 28B。音视频共用主干，支持多参考和最长 30 秒输出，适合复杂构图。",
+      "url": "https://sand.ai/blog/magi-2/"
+    },
+    "HeyGen Video 1": {
+      "tech": "H3 后训练",
+      "detail": "从文、图或多参考素材生成配有声音的场景。适合产品演示和商业短片。",
+      "url": "https://www.heygen.com/models/heygen-video"
+    },
+    "Kling 4.0": {
+      "tech": "多关键帧",
+      "detail": "通过多个关键帧和多模态参考约束镜头运动，单次最长 30 秒。适合复杂动作和运镜。",
+      "url": "https://ir.kuaishou.com/news-releases/news-release-details/kling-ai-officially-launches-next-generation-kling-40-raising/"
+    },
+    "Dreamina Seedance 2.0": {
+      "tech": "音视频联合生成",
+      "detail": "文字、图片、音频、视频共同作为条件，适合参考驱动的多镜头短片。",
+      "url": "https://seed.bytedance.com/en/seedance2_0"
+    },
+    "FLUX 3": {
+      "tech": "统一多模态模型",
+      "detail": "联合处理视频、图像、音频和动作，适合验证口型、环境音、动作同步。",
+      "url": "https://bfl.ai/models/flux-3-video"
+    },
+    "SkyReels V4": {
+      "tech": "双流 MMDiT",
+      "detail": "音频和视频分支共享多模态文本编码器，支持生成、局部重绘和编辑。",
+      "url": "https://arxiv.org/abs/2602.21818"
+    },
+    "Dreamina Seedance 2.5 Flash (720p)": {
+      "tech": "轻量生成版本",
+      "detail": "提供 480p 和 720p 输出，适合快速预览。AA 取 720p 版本。",
+      "url": "https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh"
+    },
+    "Grok Imagine Video 1.5": {
+      "tech": "多模态输入",
+      "detail": "支持文字、图像和音频输入，可用于有声短片。Lite 另列，调用量不能跨版本合并。",
+      "url": "https://docs.x.ai/developers/models/grok-imagine-video-1.5"
+    },
+    "HappyHorse-1.1": {
+      "tech": "分任务接口",
+      "detail": "文生、首帧图生、参考图生成有独立接口，3 至 15 秒、最高 1080p。适合已有角色参考图的短片。",
+      "url": "https://help.aliyun.com/zh/model-studio/video-generate-edit-model"
+    },
+    "Boreal-H3": {
+      "tech": "H3 广告后训练",
+      "detail": "以广告片的客户接受度和人类偏好指导后训练，适合评估商品图转广告。",
+      "url": "https://labs.creatify.ai/research/boreal-h3-technical-report"
+    },
+    "HappyWan": {
+      "tech": "多素材参考与编辑",
+      "detail": "单次最长 45 秒，24 fps，最高 1080p。最多 50 张图、10 段视频、10 段音频，适合多素材叙事、编辑与续写。",
+      "url": "https://help.aliyun.com/zh/model-studio/happywan-guide"
+    }
+  },
+  "families": [
+    "Wan 3.0",
+    "MiniMax H3 (768p)",
+    "Dreamina Seedance 2.5",
+    "Gemini Omni Flash 1.2",
+    "MAGI-2",
+    "Kling 4.0",
+    "FLUX 3",
+    "SkyReels V4",
+    "Grok Imagine Video 1.5",
+    "HappyHorse-1.1"
+  ],
+  "text": [
+    {
+      "rank": 1,
+      "model": "Agnes Video 3.0 Preview",
+      "range": "1-4",
+      "score": "1175±12",
+      "price": "$4.80"
+    },
+    {
+      "rank": 2,
+      "model": "Utopai X",
+      "range": "1-4",
+      "score": "1173±11",
+      "price": "无公开 API"
+    },
+    {
+      "rank": 3,
+      "model": "Wan 3.0",
+      "range": "1-5",
+      "score": "1171±11",
+      "price": "$12.00"
+    },
+    {
+      "rank": 4,
+      "model": "Kung Fu Santa Preview",
+      "range": "1-5",
+      "score": "1170±13",
+      "price": "待开放"
+    },
+    {
+      "rank": 5,
+      "model": "MiniMax H3 (768p)",
+      "range": "3-7",
+      "score": "1162±11",
+      "price": "$4.80"
+    },
+    {
+      "rank": 6,
+      "model": "Hyperflow H3",
+      "range": "5-11",
+      "score": "1155±12",
+      "price": "待开放"
+    },
+    {
+      "rank": 7,
+      "model": "Dreamina Seedance 2.5",
+      "range": "6-12",
+      "score": "1152±11",
+      "price": "$34.12"
+    },
+    {
+      "rank": 8,
+      "model": "FLUX 3 Max",
+      "range": "6-13",
+      "score": "1150±12",
+      "price": "$8.70"
+    },
+    {
+      "rank": 9,
+      "model": "Gemini Omni Flash 1.2",
+      "range": "6-13",
+      "score": "1149±11",
+      "price": "$6.26"
+    },
+    {
+      "rank": 10,
+      "model": "MiniMax H3 Max",
+      "range": "6-13",
+      "score": "1148±12",
+      "price": "$9.60"
+    },
+    {
+      "rank": 11,
+      "model": "MAGI-2",
+      "range": "6-14",
+      "score": "1148±12",
+      "price": "$4.80"
+    },
+    {
+      "rank": 13,
+      "model": "Kling 4.0",
+      "range": "7-16",
+      "score": "1143±13",
+      "price": "$12.60"
+    },
+    {
+      "rank": 15,
+      "model": "FLUX 3",
+      "range": "13-17",
+      "score": "1135±11",
+      "price": "$14.40"
+    },
+    {
+      "rank": 16,
+      "model": "SkyReels V4",
+      "range": "13-17",
+      "score": "1134±11",
+      "price": "$21.00"
+    },
+    {
+      "rank": 20,
+      "model": "Dreamina Seedance 2.5 Flash (720p)",
+      "range": "17-20",
+      "score": "1116±13",
+      "price": "$9.00"
+    },
+    {
+      "rank": 22,
+      "model": "Grok Imagine Video 1.5",
+      "range": "22-24",
+      "score": "1050±11",
+      "price": "$15.00"
+    },
+    {
+      "rank": 23,
+      "model": "HappyHorse-1.1",
+      "range": "22-24",
+      "score": "1046±11",
+      "price": "$10.80"
+    }
+  ],
+  "image": [
+    {
+      "rank": 1,
+      "model": "Kung Fu Santa Preview",
+      "range": "1-2",
+      "score": "1172±14",
+      "price": "待开放"
+    },
+    {
+      "rank": 2,
+      "model": "MAGI-2",
+      "range": "2-4",
+      "score": "1157±13",
+      "price": "$4.80"
+    },
+    {
+      "rank": 3,
+      "model": "Dreamina Seedance 2.5",
+      "range": "2-4",
+      "score": "1156±12",
+      "price": "$34.12"
+    },
+    {
+      "rank": 4,
+      "model": "Utopai X",
+      "range": "3-6",
+      "score": "1148±12",
+      "price": "无公开 API"
+    },
+    {
+      "rank": 5,
+      "model": "Boreal-H3",
+      "range": "4-9",
+      "score": "1140±14",
+      "price": "$2.42"
+    },
+    {
+      "rank": 6,
+      "model": "Dreamina Seedance 2.0",
+      "range": "4-8",
+      "score": "1139±12",
+      "price": "$22.45"
+    },
+    {
+      "rank": 7,
+      "model": "Kling 4.0",
+      "range": "4-10",
+      "score": "1136±14",
+      "price": "$12.60"
+    },
+    {
+      "rank": 8,
+      "model": "MiniMax H3 (768p)",
+      "range": "5-10",
+      "score": "1133±12",
+      "price": "$4.80"
+    },
+    {
+      "rank": 9,
+      "model": "HeyGen Video 1",
+      "range": "7-13",
+      "score": "1126±12",
+      "price": "$2.40"
+    },
+    {
+      "rank": 10,
+      "model": "Dreamina Seedance 2.5 Flash (720p)",
+      "range": "7-14",
+      "score": "1125±14",
+      "price": "$9.00"
+    },
+    {
+      "rank": 13,
+      "model": "SkyReels V4",
+      "range": "9-15",
+      "score": "1120±12",
+      "price": "$21.00"
+    },
+    {
+      "rank": 17,
+      "model": "Wan 3.0",
+      "range": "14-18",
+      "score": "1107±12",
+      "price": "$12.00"
+    },
+    {
+      "rank": 20,
+      "model": "Gemini Omni Flash 1.2",
+      "range": "20",
+      "score": "1082±12",
+      "price": "$6.26"
+    },
+    {
+      "rank": 21,
+      "model": "FLUX 3",
+      "range": "21-22",
+      "score": "1066±12",
+      "price": "$14.40"
+    },
+    {
+      "rank": 24,
+      "model": "Grok Imagine Video 1.5",
+      "range": "23-26",
+      "score": "1044±12",
+      "price": "$15.00"
+    },
+    {
+      "rank": 26,
+      "model": "HappyHorse-1.1",
+      "range": "25-27",
+      "score": "1034±12",
+      "price": "$10.80"
+    }
+  ],
+  "requests": [
+    {
+      "rank": 1,
+      "name": "Wan 3.0",
+      "k": 71,
+      "change": "+4%",
+      "profile": "Wan 3.0",
+      "brief": "30 秒多镜头，支持文档和网页参考"
+    },
+    {
+      "rank": 2,
+      "name": "Veo 3.1 Lite",
+      "k": 58,
+      "change": "+0%",
+      "profile": null,
+      "brief": "低成本批量生成有声短片"
+    },
+    {
+      "rank": 3,
+      "name": "Seedance 2.0 Mini",
+      "k": 42,
+      "change": "+98%",
+      "profile": null,
+      "brief": "用首尾帧或多模态参考制作分镜"
+    },
+    {
+      "rank": 4,
+      "name": "Seedance 2.5",
+      "k": 35,
+      "change": "-2%",
+      "profile": "Dreamina Seedance 2.5",
+      "brief": "长叙事、多轮延长与参考编辑"
+    },
+    {
+      "rank": 5,
+      "name": "HeyGen Video",
+      "k": 34,
+      "change": "-33%",
+      "profile": "HeyGen Video 1",
+      "brief": "商业场景和产品演示"
+    },
+    {
+      "rank": 6,
+      "name": "Grok Imagine Video 1.5 Lite",
+      "k": 31,
+      "change": "-16%",
+      "profile": null,
+      "brief": "1.5 蒸馏版本，侧重速度和成本"
+    },
+    {
+      "rank": 7,
+      "name": "Gemini Omni 1.2 Flash",
+      "k": 29,
+      "change": "+18%",
+      "profile": "Gemini Omni Flash 1.2",
+      "brief": "通过多轮对话修改视频"
+    },
+    {
+      "rank": 8,
+      "name": "Veo 3.1 Fast",
+      "k": 26,
+      "change": "-13%",
+      "profile": null,
+      "brief": "快速生成，支持首尾帧条件"
+    },
+    {
+      "rank": 9,
+      "name": "HappyWan",
+      "k": 19,
+      "change": "新上榜",
+      "profile": "HappyWan",
+      "brief": "45 秒多素材叙事，支持编辑与续写"
+    },
+    {
+      "rank": 10,
+      "name": "Seedance 2.5 Flash",
+      "k": 12,
+      "change": "+11%",
+      "profile": "Dreamina Seedance 2.5 Flash (720p)",
+      "brief": "480p、720p 预览与轻量制作"
+    }
+  ]
+}
