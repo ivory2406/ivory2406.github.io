@@ -1,0 +1,222 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+const toc = [
+  ["mtp","MTP 每轮能输出几个 token"],
+  ["dspark","DSpark 怎么选验证预算"],
+  ["architecture","什么时候拆 P 和 D"],
+  ["capacity","算一算需要多少副本"],
+  ["nixl","用两张卡跑通 NIXL"],
+  ["tune","从瓶颈找到参数"],
+  ["bench","用同一批请求验收"],
+].map(([slug,text]) => ({slug,text,depth:2}));
+const docs = "https://docs.vllm.ai/en/stable/features/";
+const knobs = [
+  ["长输入拖慢短请求","--enable-chunked-prefill","在混部基线上先把长输入分块。观察尾部 ITL 的改善能否抵消长请求首字变慢。"],
+  ["P 排队，计算不饱和","--max-num-batched-tokens","每轮总 token 预算。P 试 4096 → 8192，D 单独扫参。预算太小会拆成更多轮，过大会加长单步。"],
+  ["D 吞吐低或尾延迟高","--max-num-seqs","每轮可调度的序列上限。试 16 / 32 / 64，同时看抢占、排队和验证耗时。它不等于每秒请求数。"],
+  ["上下文放不下","--max-model-len","按输入加输出规划单条总长度，超长请求单独路由。改变上限前先统计真实长度分布。"],
+  ["KV 紧张、频繁抢占","--gpu-memory-utilization","控制单实例显存预算比例。结合权重、图捕获和峰值激活留余量。若指定 --kv-cache-memory-bytes，以显式 KV 预算为准。"],
+  ["系统提示重复","--enable-prefix-caching","重复前缀尽量路由到已有缓存的实例。分别量 P 省下的计算量和 D 实际少收的字节。"],
+  ["传输或 KV 容量受限","--kv-cache-dtype","先用 auto 建基线。硬件与后端支持时，两端一起测 FP8，复核缩放因子、长文质量和实传流量。"],
+  ["模型太大或单卡太慢","--tensor-parallel-size","TP 把一份模型切到多卡，先在高速互联域内试。放得下时，对照多副本或数据并行的收益。"],
+  ["MoE 跨卡通信重","--enable-expert-parallel","按专家切分后观察负载偏斜与 all-to-all 时间。对比相同卡数的 TP / DP 基线。"],
+  ["低并发逐字慢","--speculative-config","先测关闭，再从 MTP 的 K=1 起步。高负载若吞吐下降，降低 K 或测试动态策略。"],
+];
+const fields = [
+  ["请求 / 秒", 10], ["P 每请求实算 token", 3000], ["D 每请求生成 token", 400],
+  ["单 P 实例 token/s", 20000], ["单 D 实例 token/s", 2000], ["目标负载上限 %", 75],
+  ["每请求实传 MiB", 256], ["有效带宽 GiB/s", 20],
+] as const;
+const demo = String.raw`# 终端 1 · P
+CUDA_VISIBLE_DEVICES=0 VLLM_NIXL_SIDE_CHANNEL_PORT=5600 \
+  vllm serve Qwen/Qwen3-0.6B --host 127.0.0.1 --port 8100 \
+  --enforce-eager --max-model-len 8192 \
+  --kv-transfer-config '{"kv_role":"kv_producer","kv_connector":"NixlConnector","kv_load_failure_policy":"fail"}'
+
+# 终端 2 · D
+CUDA_VISIBLE_DEVICES=1 VLLM_NIXL_SIDE_CHANNEL_PORT=5601 \
+  vllm serve Qwen/Qwen3-0.6B --host 127.0.0.1 --port 8200 \
+  --enforce-eager --max-model-len 8192 \
+  --kv-transfer-config '{"kv_role":"kv_consumer","kv_connector":"NixlConnector","kv_load_failure_policy":"fail"}'
+
+# 终端 3 · 在同版本 vLLM 源码根目录启动测试代理
+python tests/v1/kv_connector/nixl_integration/toy_proxy_server.py \
+  --prefiller-hosts 127.0.0.1 --prefiller-ports 8100 \
+  --decoder-hosts 127.0.0.1 --decoder-ports 8200 --port 8192
+
+# 终端 4 · 通过代理请求
+curl -sS http://127.0.0.1:8192/v1/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"Qwen/Qwen3-0.6B","prompt":"The capital of France is","max_tokens":16,"temperature":0}'`;
+---
+<ArticleLayout title="vLLM 的 PD 分离怎么配？从 MTP 到 DSpark"
+  description="从一次草稿验证开始，分清模型、调度和部署各自解决的问题。用交互计算器估算 P/D 副本数，再用双卡 NIXL 示例验证链路。"
+  chapter="02·D" difficulty="推理部署实战" readingTime="约 12 分钟" updated="2026-12-16"
+  tags={["vLLM","MTP","DSpark","NIXL","容量规划"]} toc={toc}>
+  <p><strong>如果第一句话等得久，先量 Prefill 排队和 KV 交接。如果第一句话很快，后面却逐字变慢，先量 Decode 每一步的时间。</strong>两种现象可以同时出现，但加一台 Prefill 机器和多猜两个 token，改变的是不同的环节。</p>
+  <p>本文按 2026 年 12 月 16 日查阅的 vLLM stable 文档编写。示例数字用于演算，未做 GPU 实测。部署时记录 <code>vllm --version</code>、模型 revision 与镜像摘要，代理脚本也用相同版本。</p>
+
+  <h2 id="mtp">{toc[0].text}</h2>
+  <p>MTP（Multi-Token Prediction，多 token 预测）利用模型的预测头提前提出候选。<strong><code>num_speculative_tokens</code> 是每条序列每轮计划提出的草稿 token 数 K</strong>。固定深度下按 K 起草，动态调度、剩余长度等约束可能使实际数量更少。请求的 <code>max_tokens</code> 才限制整条回复最多新生成多少 token。</p>
+  <pre><code>{`--speculative-config '{"method":"mtp","num_speculative_tokens":3}'`}</code></pre>
+  <p>假设草稿依次是 A、B、C。主模型并行计算验证所需的分布，从左向右保留连续通过的前缀。若 C 被拒绝，本轮交付 A、B 和修正 token X。若全部通过，主模型还可以多给一个奖励 token Y。</p>
+  <figure class="box" id="sim">
+    <figcaption>01　/　试一次验证</figcaption>
+    <label>草稿深度 K <input type="range" min="1" max="7" value="3" id="depth" /><output for="depth">3</output></label>
+    <label>连续通过数 <input type="range" min="0" max="3" value="2" id="keep" /><output for="keep">2</output></label>
+    <div class="row" id="draft"><span>A</span><span>B</span><span class="miss">C</span></div>
+    <small>绿色通过 · 橙色拒绝 · 灰色舍弃</small>
+    <div class="row" id="emit"><span>A</span><span>B</span><span class="extra">X</span></div>
+    <strong aria-live="polite" id="explain">本轮输出 3 个，含 1 个修正 token。</strong>
+  </figure>
+  <p>上图演示标准线性投机解码，假设没有提前停止或长度截断。第一个就被拒时也能推进 1 个。<strong>K=3 时通常推进 1～4 个，不能据此推算出 4 倍加速。</strong>采样模式下，接受与修正还取决于概率分布，只有贪心例子才适合直接比对 token 是否相同。</p>
+  <p>假设 100 轮各提 3 个，合计接受 180 个。草稿接受率是 180 ÷ 300 = 60%，平均推进长度是 1 + 180 ÷ 100 = 2.8。若普通一步用 10 ms，投机一轮连同起草验证用 20 ms，理想化解码加速约为 2.8 × 10 ÷ 20 = 1.4 倍。若一轮增至 30 ms，就慢于基线。</p>
+  <p>支持原生 MTP 的模型可从 <a href={docs+"speculative_decoding/mtp/"}>官方 MiMo 示例</a>起步。先省略整个投机配置测基线，再试 K=1、2、3。更大的 K 要看模型实现是否允许。<a href="https://docs.vllm.ai/en/latest/features/speculative_decoding/acceptance_metrics/">逐请求接受指标</a>仍属实验功能，先确认当前版本支持。</p>
+
+  <h2 id="dspark">{toc[1].text}</h2>
+  <p>口头说的 “dispark” 在这个场景里很可能指 <strong>DSpark</strong>。DeepSeek 的<a href="https://arxiv.org/abs/2607.05147">论文</a>把半自回归生成和置信度调度结合起来。另一个发音相近的词 <code>disagg</code> 是 disaggregation 的缩写，在这里指 P/D 拆分。</p>
+  <p>DSpark 以 DFlash 式并行草稿为基础，用轻量的 Markov 头引入前一个 token 的信息，再用置信度头估计各位置被接受的可能性。某个位置即使很有把握，只有前面全通过才有机会保留它。调度器据此决定把有限的验证计算花在哪些请求上。<a href="https://docs.vllm.ai/projects/speculators/en/latest/user_guide/algorithms/dspark/">草稿结构说明</a></p>
+  <figure class="box">
+    <figcaption>02　/　两条请求各起草 4 个，只验证 5 个位置</figcaption>
+    <div class="row"><b>请求甲</b><span>96%</span><span>90%</span><span>84%</span><span>78%</span></div>
+    <div class="row"><b>请求乙</b><span>88%</span><span class="skip">47%</span><span class="skip">22%</span><span class="skip">8%</span></div>
+    <small>示意值为“截至该位置全部通过”的估计概率。绿色进入验证，灰色跳过。被选中仍可能被拒绝。</small>
+  </figure>
+  <p>这里甲、乙各猜了 4 个，分别验证 4 个和 1 个。最终接受几个由主模型决定。vLLM 的<a href={docs+"speculative_decoding/adaptive_verification/"}>自适应验证</a>还会利用启动时测得的单步成本选择总预算。支持的 MTP 也可单独测试这个开关。</p>
+  <pre><code>{JSON.stringify({method:"dspark",model:"deepseek-ai/DeepSeek-V4-Flash-DSpark",num_speculative_tokens:7,draft_sample_method:"probabilistic",enable_adaptive_verification:true},null,2)}</code></pre>
+  <p>这是配套 <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4-Flash-DSpark">DeepSeek-V4-Flash-DSpark 权重</a>的 <code>--speculative-config</code> 片段。7 是示例值。自适应验证默认关闭，需要完整 CUDA Graph 和兼容的注意力后端，不能与下文联调用的 <code>--enforce-eager</code>、流水线并行或 LoRA 一起使用。<a href="https://github.com/deepseek-ai/DeepInfer">DeepInfer</a> 有自己的环境变量，不能直接当作 vLLM 参数。</p>
+  <h3>没有合适的 MTP 权重时</h3>
+  <ul>
+    <li><strong>重复代码或文档问答</strong>可试 n-gram，从已出现的 token 串提议后续，不需要另外加载草稿权重。</li>
+    <li><strong>有匹配的草稿模型</strong>可测 EAGLE、DFlash 或独立小模型，记录它们额外占用的显存和每轮时间。<a href={docs+"speculative_decoding/"}>vLLM 方法清单</a></li>
+    <li><strong>峰谷并发差异大</strong>可在支持的实现上试 <code>num_speculative_tokens_per_batch_size</code>。例如 <code>[[1,16,3],[17,64,1]]</code> 表示批内 1～16 条时用 3，17～64 条时用 1，示例假定并发上限 64。它按批量调 K，自适应验证则可在同一批内为每条请求保留不同长度。先分开测。<a href={docs+"speculative_decoding/dynamic_speculative_decoding/"}>动态深度文档</a></li>
+  </ul>
+
+  <h2 id="architecture">{toc[2].text}</h2>
+  <p>先让相同总卡数的混部服务开分块预填充，回放长短请求混合流量。若每次长请求进来，正在输出的短请求就出现明显停顿，而压低每轮输入预算又会拖慢首字，值得试独立的 P 和 D 池。短输入、轻负载或网络受限时，混部往往更省资源。<a href={docs+"disagg_prefill/"}>vLLM 仍将分离式 Prefill 标为实验功能</a>，主要收益是独立控制延迟。</p>
+  <figure class="box flow">
+    <figcaption>03　/　代理传递请求与 KV 位置，连接器搬运数据</figcaption>
+    <div class="router">客户端 ↔ PD 代理 · 选择 P 和 D 实例</div>
+    <div class="path"><div>① Prefill 池<small>处理输入，写入 KV</small></div><b>NIXL →</b><div>② Decode 池<small>接收状态，逐轮生成</small></div></div>
+    <small>请求先到 P，代理把 KV 交接信息传给 D。D 取得缓存并把结果经代理流式返回。MTP 和 DSpark 在生成阶段发挥作用。</small>
+  </figure>
+  <p>首 token 延迟（TTFT）包括用户实际等到第一个 token 前的所有开销。若代理在 P 结束时先发首 token，交接时间可能落在第一、第二个 token 之间。若等 D 开始才返回，交接则进入 TTFT。要同时记录首字、首个间隔、后续相邻 token 间隔（ITL）和请求平均每 token 用时（TPOT）。</p>
+  <p>先用相同模型、精度与 TP（张量并行）做 1P1D。P 持续排队且 D 空闲时，测 2P1D；D 积压且交接正常时，测 1P2D。两边利用率都低却交接慢，先查路由和链路。这里的 1 指一个模型实例，一个 TP=4 的实例占 4 张卡。</p>
+
+  <h2 id="capacity">{toc[3].text}</h2>
+  <p>按峰值到达率 λ 和真实长度分布估算。P 用扣除前缀复用后的平均实算输入，D 用平均实际生成量。吞吐填同模型、同并发结构下每个实例持续处理的<strong>总</strong> token/s，已含投机收益时不要再乘接受长度。</p>
+  <figure class="box" id="plan">
+    <figcaption>04　/　容量初算 · 改动任意输入即可更新</figcaption>
+    <div class="fields">{fields.map(([name,value],i)=><label>{name}<input type="number" value={value} required min={i===6?0:0.01} max={i===5?100:undefined} step="any" /></label>)}</div>
+    <div class="result" aria-live="polite" id="estimate">2P + 3D · 2.50 GiB/s · 传输下限 12.5 ms</div>
+    <small>默认值为假设数据。带宽按同一条共享路径估算，单次传输下限未计排队、握手和并发争用。</small>
+  </figure>
+  <p>每池副本数 = 向上取整（λ × 每请求对应 token 数 ÷ 单实例吞吐 ÷ 目标负载比例）。默认值下 P 需要 30,000 ÷ 15,000 = 2 个实例，D 需要 4,000 ÷ 1,500 ≈ 2.67，向上取 3。若两池都用 TP=2，共需 10 张卡，尚未计入故障冗余。<strong>2P3D 只适用于演算中的负载。</strong></p>
+  <h3>用 KV 大小复核网络与显存</h3>
+  <p>常规全注意力 GQA 的逻辑 KV 字节数约为 <code>2 × 层数 × KV 头数 × 头维度 × 每元素字节 × token 数</code>。32 层、8 个 KV 头、头维 128、BF16 每元素 2 字节，每 token 为 128 KiB。若要搬 2,048 个 token，就是 256 MiB。P 能复用前缀，并不保证 D 已持有这段 KV。</p>
+  <p>10 请求/秒需要 2.5 GiB/s，单次在 20 GiB/s 下至少用 12.5 ms。若交接预算只有 10 ms，继续加 P 无法缩短这段传输。可以减少搬运、提高局部命中或重新评估混部。MLA、滑窗、混合结构、分片复制和块对齐会改变实际字节数，以连接器实测为准。</p>
+  <p>D 侧还要容纳活跃上下文。例如每实例 32 条、每条已驻留 8,192 个 token，按上例约需 32 GiB 逻辑 KV，另留权重、工作区和草稿空间。对照启动日志中的可用 KV token 容量，回放长尾请求检查抢占。平均流量公式不能保证 P99 达标。</p>
+
+  <h2 id="nixl">{toc[4].text}</h2>
+  <p>以下是同机双 GPU 的最小连通性实验。准备匹配版本的 vLLM 源码、NIXL 与 UCX 环境，保证两端可加载同一份 Qwen3-0.6B。用四个终端执行，先等两个服务就绪。测试代理只在隔离的开发环境使用。本例不需要 MTP 权重。</p>
+  <pre><code>{demo}</code></pre>
+  <p>8100 和 8200 接 HTTP，5600 和 5601 用于 NIXL 握手，8192 是代理入口。生产者写 KV，消费者读取。跨主机要设置各自可达的 <code>VLLM_NIXL_SIDE_CHANNEL_HOST</code>、服务地址和网卡，并检查实际数据走的传输后端。<a href={docs+"nixl_connector_usage/"}>NIXL 配置及代理说明</a></p>
+  <ol>
+    <li>同一短请求分别访问混部基线和代理。贪心模式下对比首 token、完整输出和结束原因，特别检查首 token 是否重复或缺失。</li>
+    <li>对照 P、D 日志与传输统计，确认有非零 KV 传输和加载成功记录。设置 <code>kv_load_failure_policy=fail</code> 使加载失败可见。只有 HTTP 200 不能证明复用了缓存。</li>
+    <li>链路跑通后，先去掉 eager 选项复测基线。再把两端换成同一个支持 MTP 的模型，例如 <code>XiaomiMiMo/MiMo-7B-Base</code>，先测关闭投机，再同时添加下面的配置。</li>
+  </ol>
+  <pre><code>{`--speculative-config '{"method":"mtp","num_speculative_tokens":1}'`}</code></pre>
+  <blockquote><strong>只在 D 加 MTP 可能握手失败。</strong>按当前 <a href={docs+"nixl_connector_compatibility/"}>NIXL 兼容矩阵</a>，两端的 vLLM 与连接器版本、模型结构、注意力后端、KV 类型、传输模式及 EAGLE/MTP 草稿配置需要匹配。草稿深度 K 可以不同。先从 P 端 K=1、D 端 K=1起步，保持 P 不动，将 D 端 K 调到 2、3。老版本、混合模型和异构 TP 需逐项复核，保留握手检查。</blockquote>
+
+  <h2 id="tune">{toc[5].text}</h2>
+  <p>下面是压测起点。一次只改一组变量，保留实际解析出的参数和启动日志。默认值以安装版本的 <a href="https://docs.vllm.ai/en/stable/cli/serve/">serve 参数表</a>及<a href="https://docs.vllm.ai/en/stable/configuration/optimization/">优化指南</a>为准。</p>
+  <table><thead><tr><th>观察到的现象</th><th>优先检查</th><th>怎样试</th></tr></thead>
+    <tbody>{knobs.map(([symptom,flag,action])=><tr><td>{symptom}</td><td><code>{flag}</code></td><td>{action}</td></tr>)}</tbody>
+  </table>
+  <h2 id="bench">{toc[6].text}</h2>
+  <p>先在混部和 1P1D 上分别关闭投机，保持总卡数、模型、精度、采样和流量相同。再在两组各自开启同一套 MTP，便能区分拆池和投机的收益。更换 DSpark 权重时先补做同权重关闭投机的对照。以下命令只演示固定长度的合成流量。</p>
+  <pre><code>{String.raw`vllm bench serve --backend vllm --model Qwen/Qwen3-0.6B \
+  --base-url http://127.0.0.1:8192 --endpoint /v1/completions \
+  --dataset-name random --random-input-len 2048 \
+  --random-output-len 256 --num-prompts 500 --seed 42 \
+  --request-rate 10 --percentile-metrics ttft,tpot,itl,e2el \
+  --metric-percentiles 50,95,99 --goodput ttft:800 tpot:50`}</code></pre>
+  <p>这里以首 token 不超过 800 ms、平均每输出 token 不超过 50 ms 为示例目标。<a href="https://docs.vllm.ai/en/stable/cli/bench/serve/">goodput</a> 是每秒同时满足目标的请求数。先预热，再用多个请求速率测试，最终用真实的长短输入、长短输出、冷热前缀和突发流量重放。500 个样本的 P99 只适合初筛。</p>
+  <ul>
+    <li><strong>用户侧</strong>记录 TTFT、首个间隔、ITL、TPOT、总延迟与错误率。投机可能一次返回多个 token，流式数据块间隔和模型单步耗时要分开看。</li>
+    <li><strong>系统侧</strong>分别记录两池排队、KV 实传字节、交接 P99、缓存占用与抢占，以及每轮草稿数、接受数、平均推进长度和耗时。</li>
+    <li><strong>决策</strong>先排除超出延迟和错误预算的配置，再比较达标请求数 / GPU 小时。若 K 从 2 到 3 只增加验证时间，回退到 2。若拆池没有改善尾延迟或成本，就保留混部。</li>
+  </ul>
+  <p>继续阅读　<a href="/learn/pd-disaggregation/">PD 分离入门</a> · <a href="/learn/pd-cache-frontier/">KV Cache 路由与传输</a> · <a href="/learn/umbp/">NVMe 分层缓存</a></p>
+</ArticleLayout>
+
+<script>
+  const depth = document.querySelector<HTMLInputElement>("#depth")!;
+  const keep = document.querySelector<HTMLInputElement>("#keep")!;
+  function draw() {
+    const k = depth.valueAsNumber;
+    keep.max = depth.value;
+    if (keep.valueAsNumber > k) keep.value = String(k);
+    const a = keep.valueAsNumber;
+    for (const slider of [depth,keep]) slider.labels![0].querySelector("output")!.value = slider.value;
+    const drafts = document.querySelector("#draft")!;
+    const emit = document.querySelector("#emit")!;
+    drafts.replaceChildren();
+    emit.replaceChildren();
+    for (let i=0;i<k;i++) {
+      const box = document.createElement("span");
+      box.textContent = "ABCDEFG"[i];
+      box.className = i<a ? "" : i===a ? "miss" : "skip";
+      drafts.append(box);
+      if (i<a) emit.append(box.cloneNode(true));
+    }
+    const last = document.createElement("span");
+    last.className="extra";
+    last.textContent = a===k ? "Y" : "X";
+    emit.append(last);
+    document.querySelector("#explain")!.textContent = "本轮输出 "+(a+1)+" 个，含 1 个"+(a===k?"奖励":"修正")+" token。";
+  }
+  document.querySelector("#sim")!.addEventListener("input",draw);
+  draw();
+  const inputs = Array.from(document.querySelectorAll<HTMLInputElement>("#plan input"));
+  const result = document.querySelector("#estimate")!;
+  function calculate(){
+    if (inputs.some(el=>!el.validity.valid)) {
+      result.textContent="请填入有效数字，负载比例需大于 0 且不超过 100%。";
+      return;
+    }
+    const [rate,p,d,ps,ds,load,mb,bw]=inputs.map(el=>el.valueAsNumber);
+    const replicas=(n:number,s:number)=>Math.ceil(rate*n*100/(s*load));
+    const traffic=rate*mb/1024;
+    result.textContent = replicas(p,ps)+"P + "+replicas(d,ds)+"D · "+traffic.toFixed(2)+" GiB/s · 传输下限 "+(mb*1000/1024/bw).toFixed(1)+" ms"+(traffic>=bw?" · 共享带宽已饱和":"");
+  }
+  document.querySelector("#plan")!.addEventListener("input",calculate);
+  calculate();
+</script>
+<style>
+  .box{margin:1.8rem 0;padding:clamp(14px,3vw,28px);border:1px solid var(--line);border-radius:20px;background:var(--paper-strong);font-variant-numeric:tabular-nums}
+  figcaption{color:var(--accent-dark);font-weight:750;font-size:.94rem;margin-bottom:16px}
+  small{display:block;color:var(--ink-soft);font-size:.85rem;line-height:1.6}
+  #sim label{display:grid;grid-template-columns:6em 1fr 2em;gap:8px;align-items:center;margin:8px 0;font-size:.9rem}
+  input{min-width:0;width:100%;accent-color:var(--accent)}
+  output{text-align:center;font-weight:800}
+  .row,.path{display:flex;align-items:center;gap:clamp(4px,1vw,12px);margin:16px 0}
+  .row b{font-size:.82rem;margin-right:4px;white-space:nowrap}
+  .row :global(span){flex:1;max-width:76px;padding:10px 0;text-align:center;border-radius:8px;background:var(--accent-soft);color:var(--accent-dark);font-size:clamp(.76rem,2vw,1rem);font-weight:750}
+  .row :global(.miss){color:#8a3819;background:var(--warm-soft);text-decoration:line-through}
+  .row :global(.skip){color:var(--ink-soft);background:#eeece7;text-decoration:line-through}
+  .row :global(.extra),.router,.result{background:#103f3b;color:white}
+  .path div,.router,.result{text-align:center;padding:12px;border-radius:10px;font-weight:700}
+  .path div{flex:1;background:var(--accent-soft)}
+  .path div:last-child{background:var(--warm-soft)}
+  .path b{font-size:.8rem;color:var(--ink-soft)}
+  .path small{font-weight:400}
+  .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .fields label{font-size:.85rem;color:var(--ink-soft)}
+  .fields input{display:block;margin-top:3px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
+  .result{margin:18px 0 10px}
+  p code,li code,blockquote code,td code{overflow-wrap:anywhere}
+  table td:nth-child(2){min-width:165px}
+  @media(max-width:550px){.path{flex-direction:column}.path div{width:100%}.path b{font-size:0}.path b::after{content:"NIXL ↓";font-size:.85rem}.fields label{font-size:.77rem}.box{font-size:.9rem}}
+</style>
