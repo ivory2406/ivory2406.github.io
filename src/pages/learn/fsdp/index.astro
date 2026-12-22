@@ -1,0 +1,87 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import FsdpAnimation from "../../../components/FsdpAnimation.astro";
+
+const toc = [
+  ["animation", "四卡训练动画"],
+  ["compare", "同样切一行，计算有何不同？"],
+  ["one-row", "跟着一行权重走一轮"],
+  ["memory", "显存能省到四分之一吗？"],
+  ["versions", "FSDP1 和 FSDP2 怎么切？"],
+].map(([slug, text]) => ({ slug, text, depth: 2 }));
+---
+<ArticleLayout title="动画看懂 FSDP：四张 GPU 怎么分工？"
+  description="一张卡平时只保管四分之一的权重，怎么算出完整的一层？用同一个四层模型，看清按层、按矩阵和按参数分片的区别。"
+  chapter="05·B" difficulty="零基础" readingTime="约 4 分钟" updated="2026-12-22"
+  tags={["FSDP", "流水线并行", "张量并行", "PyTorch"]} toc={toc}>
+  <p><strong>FSDP（Fully Sharded Data Parallel，全分片数据并行）让多张 GPU 分摊训练时要保存的参数、梯度和优化器状态。</strong>轮到某一层计算时，每张卡临时收齐这一层的权重，处理自己的样本。算完后，就可以释放临时副本。</p>
+  <h2 id="animation">{toc[0].text}</h2>
+  <FsdpAnimation />
+  <p class="hint">点「FSDP 按参数」直接跳到第 3 步。留意 GPU 0 上的第一行，看看其他三行什么时候出现、什么时候消失。动画按每层单独分组、前向后重新分片来演示，省略了预取。</p>
+
+  <h2 id="compare">{toc[1].text}</h2>
+  <p>把第 2 层想成一道有四个小问的题。每一行权重负责算出一个答案。比较 TP 和 FSDP 时，最容易看出区别的是<strong>同一时刻，四张卡在算谁的题</strong>。</p>
+  <dl>
+    <div>
+      <dt>PP<br /><span>按层接力</span></dt>
+      <dd>样本 A 先经过 GPU 0 上的第 1 层，再把中间结果交给 GPU 1 上的第 2 层。当 GPU 1 接手时，GPU 0 就可以处理下一批样本。</dd>
+    </div>
+    <div>
+      <dt>TP<br /><span>拆开矩阵运算</span></dt>
+      <dd>四张卡一起算样本 A。这个例子里，每张卡用自己的一行算一个小问，四个答案组成样本 A 的完整输出。</dd>
+    </div>
+    <div>
+      <dt>FSDP<br /><span>分摊训练状态</span></dt>
+      <dd>四张卡平时各存一行。算第 2 层时，每张卡先收齐四行，再分别为 A、B、C、D 算完四个小问。每张卡都有一个完整输出。</dd>
+    </div>
+  </dl>
+  <p>所以，看到一张卡上只存着矩阵的一行，还不能判断它用的是 TP 还是 FSDP。要看它在计算时继续用这一行，还是先收齐整个矩阵。大模型训练也能组合使用这三种并行方式。</p>
+
+  <h2 id="one-row">{toc[2].text}</h2>
+  <p>只跟踪第 2 层第一行的四个数。这一行由 GPU 0 长期保管。</p>
+  <ol>
+    <li><strong>收齐权重（All-Gather）</strong>。GPU 0 把第一行分享给其他三张卡，同时收到其余三行。每张卡都能对自己的样本做前向计算。</li>
+    <li><strong>释放与重建</strong>。前向算完，GPU 0 保留第一行，释放其余行的临时副本。反向传播回到第 2 层时，再把它们收齐。</li>
+    <li><strong>合并梯度（Reduce-Scatter）</strong>。四张卡分别算出自己样本的梯度。系统把相同位置的梯度合并，第一行的汇总结果交给 GPU 0。</li>
+    <li><strong>更新参数</strong>。GPU 0 用合并后的梯度和本地的 Adam 状态更新第一行。下一轮，其他卡收集到的就是更新后的值。</li>
+  </ol>
+  <p>例如，四张卡对第一行第一个权重算出的梯度分别是 2、4、6、8。若各卡样本数相同，训练采用平均梯度，GPU 0 用于更新这个权重的梯度就是 5。优化器还要结合学习率和历史状态决定实际改多少。</p>
+
+  <h2 id="memory">{toc[3].text}</h2>
+  <p>假设一份模型的参数、梯度和优化器状态合计 80 GB。普通数据并行（DDP）让每张卡都保管一整份。四卡均分后，FSDP 让每张卡只需常驻约 20 GB 的这部分状态。</p>
+  <figure aria-label="每张卡常驻的训练状态。DDP 为 80 GB，四卡 FSDP 约为 20 GB。">
+    <figcaption>单卡常驻训练状态 · 四卡示例</figcaption>
+    <div class="memory"><span>DDP</span><div><i></i></div><b>80 GB</b></div>
+    <div class="memory"><span>FSDP</span><div><i></i></div><b>20 GB</b></div>
+  </figure>
+  <p><strong>20 GB 只算常驻分片。</strong>计算时还要放下临时拼齐的权重、前向留给反向使用的中间结果和通信缓冲区。分组太大会增加显存峰值，分组太小会频繁发起通信。常见起点是每个 Transformer Block 一组，再根据实测调整。</p>
+
+  <h2 id="versions">{toc[4].text}</h2>
+  <p><strong>FSDP1</strong> 的经典做法是把同组多个参数张量展平，拼成一个 <code>FlatParameter</code> 再切分。切口可能落在某个矩阵中间。</p>
+  <p><strong>FSDP2</strong> 默认沿每个参数张量的第 0 维切分。对动画中的二维矩阵，就是按行切。多个参数仍然可以归为一组，一起发起通信。实际分片大小取决于张量形状。</p>
+  <p class="refs">原理与实现可查阅 <a href="https://arxiv.org/abs/2304.11277">PyTorch FSDP 论文</a>和 PyTorch 的 <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP2</a>、<a href="https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html">张量并行</a>、<a href="https://docs.pytorch.org/tutorials/intermediate/pipelining_tutorial.html">流水线并行</a>教程。</p>
+  <p>继续阅读　<a href="/learn/nccl/">GPU 之间如何通信</a> · <a href="/learn/parallelism/">TP、DP 与 EP</a></p>
+</ArticleLayout>
+
+<style>
+  #animation {margin-top: 2rem}
+  .hint, .refs {font-size: .9rem; color: var(--ink-soft)}
+  dl, figure {margin: 1.5rem 0; border-radius: var(--radius-md); border: 1px solid var(--line); background: var(--paper-strong)}
+  dl > div {display:grid; grid-template-columns: clamp(5rem, 17%, 8rem) 1fr; gap: 12px; padding: 18px}
+  dl > div + div {border-top: 1px solid var(--line)}
+  dt {font-size: 1.12rem; color: var(--accent-dark); font-weight: 700; line-height: 1.45}
+  dt span {font-size: .82rem; font-weight: 500}
+  dd {margin: 0; font-size: .95rem}
+  figure {padding: 20px; font-size: .9rem}
+  figcaption {font-weight: 600}
+  .memory {display:grid; grid-template-columns: 3rem 1fr 3.5rem; gap: 10px; align-items: center; margin-top: 10px}
+  .memory div {background: var(--paper-muted); border-radius: 4px}
+  .memory i {display: block; height: 18px; background: var(--warm); border-radius: 4px}
+  .memory + .memory i {background: var(--accent); width: 25%}
+  .memory b {font-variant-numeric: tabular-nums; text-align: right}
+  @media (max-width: 480px) {
+    dl > div {grid-template-columns: 1fr; gap: 6px; padding: 14px}
+    dt br {display: none}
+    dt span {margin-left: .5rem}
+  }
+</style>

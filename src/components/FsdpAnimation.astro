@@ -1,0 +1,268 @@
+<div id="shard-lab" aria-label="四卡训练动画" role="region">
+  <h3>4 层模型 · 4 张 GPU</h3>
+  <div class="text-small text-muted">每层简化为一个 4 × 4 矩阵，每个格子代表一个权重。</div>
+  <div class="viz-row" role="group" aria-label="并行方式">
+    <button type="button" class="btn" data-part="0">PP 按层</button>
+    <button type="button" class="btn" data-part="1">TP 按矩阵</button>
+    <button type="button" class="btn" data-part="2">FSDP 按参数</button>
+  </div>
+  <noscript>请启用 JavaScript 播放动画，也可以直接阅读下方的分步图解。</noscript>
+  <svg id="fs-stage" role="img" aria-label="四张卡的参数与计算动画"></svg>
+  <div id="fs-detail" aria-live="polite">
+    <h3 id="fs-title"></h3>
+    <div id="fs-note"></div>
+  </div>
+  <div class="progress" id="fs-timeline" role="progressbar" aria-label="演示进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div class="progress-bar"></div></div>
+  <div class="viz-row">
+    <button type="button" class="btn btn-primary" id="fs-play">暂停</button>
+    <button type="button" class="btn" id="fs-prev">上一步</button>
+    <button type="button" class="btn" id="fs-next">下一步</button>
+    <span id="fs-count" class="text-small text-muted tabular-nums"></span>
+  </div>
+</div>
+
+<script is:inline>
+(()=>{
+const root=document.getElementById('shard-lab'), find=s=>root.querySelector(s);
+const board=find('#fs-stage'), tabs=Array.from(root.querySelectorAll('[data-part]'));
+const steps=[
+ ['流水线并行 · 按层接力','每张卡负责一层。跟着样本 A 看，上一张卡把算出的中间结果传给下一张卡。',7600],
+ ['张量并行 · 一起算同一个样本','放大第 2 层。四张卡各用一行权重，算出样本 A 的一部分结果，合起来才完整。',7300],
+ ['FSDP · 平时分开存','每张卡都保管每层的一部分。只看第 2 层，每张卡常驻 4 个权重，四张卡合计 16 个。',6200],
+ ['收齐权重 · All-Gather','四张卡互相复制缺少的行。现在每张卡都有第 2 层全部 16 个权重，其他层仍然分片。',6900],
+ ['前向计算 · 各算各的样本','四张卡使用相同的完整权重。每张卡处理不同的输入，都能独立算出这一层的完整结果。',5600],
+ ['计算结束 · 释放临时副本','每张卡只留下自己负责的那一行。接下来可以收齐下一层，用同样的方法计算。',5300],
+ ['反向传播 · 再次收齐','跳到反向算第 2 层时。每张卡重新收齐权重，算出本卡样本的梯度，反映各个权重怎样影响误差。',7000],
+ ['汇总梯度 · Reduce-Scatter','将四张卡相同位置的梯度合并。第 1 行交给卡 0，第 2 行交给卡 1，依此类推。',7600],
+ ['更新参数 · 各改自己的一行','每张卡用汇总后的梯度更新自己的权重，只保存对应的优化器状态。下一轮再拼起更新后的权重。',5700]
+];
+const color=i=>'var(--viz-series-'+(i+1)+')', bg='var(--background)', fg='var(--foreground)';
+const tint=(col,f)=>'color-mix(in srgb,'+col+' '+f+'%,'+bg+')', edge=tint(fg,22), dim=tint(fg,72);
+const clamp=t=>Math.max(0,Math.min(1,t)),ease=t=>(t=clamp(t),t*t*(3-2*t)),mix=(x,y,t)=>x+(y-x)*t;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let W=0,step=0,frac=0,playing=!reduce,visible=false,stamp=0,frame=0,html='';
+const samples=['A','B','C','D'], ids=[0,1,2,3];
+function rect(x,y,w,h,c,r=3,b='none',stroke=1){
+ html+='<rect x="'+x+'" y="'+y+'" width="'+w+'" height="'+h+'" rx="'+r+'" fill="'+c+'" stroke="'+b+'" stroke-width="'+stroke+'"/>';
+}
+function text(x,y,s,c=fg,z=13,weight=500){
+ html+='<text text-anchor="middle" x="'+x+'" y="'+y+'" fill="'+c+'" font-weight="'+weight+'" font-size="'+z+'">'+s+'</text>';
+}
+function line(x,y,u,v,c,w=1.4){
+ html+='<path d="M'+x+' '+y+' L'+u+' '+v+'" stroke="'+c+'" stroke-width="'+w+'" fill="none" stroke-linecap="round"/>';
+}
+function arrow(x,y,u,v,c){
+ const a=Math.atan2(v-y,u-x);
+ line(x,y,u,v,c);
+ for(const ang of [a-.56,a+.56])line(u,v,u-5*Math.cos(ang),v-5*Math.sin(ang),c);
+}
+function row(x,y,size,c,power=82,grad=false){
+ const d=size/4,gap=d>13?2.8:1.6;
+ ids.forEach(j=>{
+  const a=x-size/2+d*j+gap/2,b=y-d/2+gap/2;
+  rect(a,b,d-gap,d-gap,tint(c,power),Math.min(3,d*.2));
+  if(grad&&d>9)text(a+(d-gap)/2,y+3.6,'∇',fg,10,600);
+ });
+}
+function draw(){
+ if(W<40)return;
+ const n=step,t=frac,wide=W>=480,space=W/4,cx=i=>(i+.5)*space;
+ const chip=Math.min(144,space-(wide?16:7)),size=Math.min(93,chip-16),unit=size/4;
+ const top=55,small=Math.min(42,space*.46),cy=163+size/2,base=cy-size/2-39,end=cy+size/2+32;
+ const pos=r=>cy+(r-1.5)*unit,fs=wide?13:12,foot=end+40,H=foot+37;
+ const pp=n===0,tp=n===1,focus=pp?Math.min(3,Math.floor(t*4)):1;
+ const full=n===4||n===5||n===6||n===7;
+ const done=n===8&&t>.48;
+ board.setAttribute('viewBox','0 0 '+W+' '+H);
+ board.style.height=H+'px';
+ html='';
+ ids.forEach(i=>{
+  const x=cx(i),a=focus===i,f=pp?color(i):color(0);
+  if(a) rect(x-small/2-6,top-small/2-6,small+12,small+12,tint(f,7),8,tint(f,72),1.4);
+  text(x,18,'第 '+(i+1)+' 层',a?fg:dim,fs,a?650:400);
+  ids.forEach(j=>row(x,top+(j-1.5)*small/4,small,pp?color(i):color(j),a||n===2?83:22));
+  if(i!==3)arrow(x+small/2+11,top,cx(i+1)-small/2-11,top,edge);
+ });
+ const active=pp?focus:1;
+ if(pp){
+  ids.forEach(i=>arrow(cx(i),top+small/2+11,cx(i),base-8,i===active?color(i):edge));
+ }else{
+  const banner=tp?'同一份输入 · 每卡算一行':[
+   '第 2 层 · 每卡保管一行','复制缺少的权重','同一层权重 · 四份不同输入','释放临时权重','重新收齐权重 → 算梯度','同位置梯度汇总 → 分片','每卡更新一行'
+  ][n-2];
+  text(W/2,108,banner,dim,fs,500);
+ }
+ ids.forEach(i=>{
+  const x=cx(i),c=color(i),lit=pp?i===active:true,left=x-chip/2;
+  rect(left+2,base+3,chip,end-base,tint(fg,8),10,edge);
+  rect(left,base,chip,end-base,lit?tint(c,5):bg,10,lit?tint(c,55):edge);
+  rect(x-3,base+9,6,3,lit?c:edge,1);
+  text(x,base+28,'GPU '+i,lit?fg:dim,fs,600);
+  const grad=(n===6&&t>.71)||n===7||(n===8&&t<.48);
+  ids.forEach(j=>{
+   const own=j===i;
+   let show=pp||own||full;
+   if(n===3&&!own)show=t>=.09+j*.128+.35;
+   if(n===5&&!own)show=t<.15+j*.105;
+   if(n===6&&!own)show=t>=.035+j*.075+.255;
+   if(n===7&&!own)show=t<.09+j*.135;
+   const ink=pp?color(i):color(j);
+   let power=pp?(lit?88:44):own?90:70;
+   if(grad)power=n===7&&t>=.09+j*.135+.34?55:27;
+   if(n===4||tp||n===6&&t>.57){
+    const clock=tp?t:n===4?t:(t-.57)*2.3;
+    if(clamp(clock*1.6-j*.12)>.18&&clamp(clock*1.6-j*.12)<.57)power=100;
+   }
+   row(x,pos(j),size,show?ink:fg,show?power:6,grad&&show);
+  });
+  let label=pp?'第 '+(i+1)+' 层':tp?'算第 '+(i+1)+' 行':n===2||n===5?'存第 '+(i+1)+' 行':n===3?(t>.83?'完整权重':'收集中'):n===4?'样本 '+samples[i]:n===6?(grad?'梯度 '+samples[i]:'样本 '+samples[i]):n===7?(t>.84?'第 '+(i+1)+' 行':'梯度 '+samples[i]):done?'已更新':'待更新';
+  text(x,end-12,label,lit?fg:dim,fs);
+ });
+ if(pp){
+  const shift=Math.min(3,Math.floor(4*t)+ease((t*4%1-.62)/.37)),x=cx(shift);
+  ids.slice(0,3).forEach(i=>arrow(cx(i)+26,foot,cx(i+1)-26,foot,dim));
+  rect(x-25,foot-13,50,26,bg,13,tint(color(active),76));
+  text(x,foot+4,active===0?'样本 A':'结果 A',fg,11.5);
+ }else if(tp||n===4){
+  const grow=ease((t-.25)/.39);
+  ids.forEach(i=>{
+    const target=tp?W/2+(i-1.5)*Math.min(space*.57,52):cx(i);
+    const c=color(i);
+    const x=mix(cx(i),target,grow),y=mix(end+11,foot-6,grow);
+    if(tp){
+      const s=Math.min(space*.57-4,48);
+      rect(x-s/2,y-7,s,14,tint(c,85),4);
+    }else row(x,y,Math.min(size,74),color(0),84);
+    if(!tp)text(x,foot+24,'结果 '+samples[i],fg,fs);
+  });
+  if(tp)text(W/2,foot+24,grow<1?'每卡算出一部分':'样本 A 的完整结果',fg,fs);
+ }else if(n===2){
+   text(W/2,foot+3,'每卡常驻 4 / 16 个权重',fg,fs);
+ }else if(n===3||n===6||n===7){
+   const gather=n!==7;
+   ids.forEach(j=>{
+    const start = n===6 ? 0.035+j*.075 : 0.09+j*(gather ? 0.128 : 0.135);
+    const d = n===6 ? 0.255 : gather ? 0.35 : 0.34;
+    if(t<=start||t>=start+d)return;
+    const part=ease((t-start)/d);
+    ids.forEach(i=>{
+     if(i===j)return;
+     const x=mix(cx(j),cx(i),gather?part:1-part);
+     const y=pos(j)-Math.sin(Math.PI*part)*Math.min(10,unit*.4);
+     rect(x-size/2-1,y-unit/2-1,size+2,unit+2,bg,3);
+     row(x,y,size,color(j),gather?84:45,!gather);
+    });
+   });
+   text(W/2,foot+2,n===3?'每卡从 1 行补齐到 4 行':n===6?'∇ 代表每个权重的梯度':'每卡留下 1 行汇总后的梯度',fg,fs);
+ }else if(n===5){
+   text(W/2,foot+2,'每卡释放 12 个临时权重，保留 4 个',fg,fs);
+ }else if(n===8){
+   ids.forEach(i=>{
+    const x=cx(i),p=ease(t/.6);
+    rect(x-chip*.4,foot-14,chip*.8,28,tint(color(i),12),6);
+    text(x,foot+4,'Adam',fg,fs);
+    arrow(x,foot-18,x,end+6,dim);
+    if(p<1)rect(x-4,mix(foot-16,pos(i),p)-4,8,8,color(i),3);
+   });
+ }
+ board.innerHTML=html;
+ const pct=Math.round((step+t)*100/steps.length);
+ find('#fs-timeline').setAttribute('aria-valuenow',String(pct));
+ find('.progress-bar').style.width=pct+'%';
+}
+function sync(){
+ const [title,note]=steps[step];
+ find('#fs-title').textContent=title;
+ find('#fs-note').textContent=note;
+ board.setAttribute('aria-label',title+'。'+note);
+ find('#fs-count').textContent=(step+1)+' / '+steps.length;
+ tabs.forEach((tab,i)=>tab.setAttribute('aria-pressed',String(i===Math.min(step,2))));
+ find('#fs-prev').disabled=step===0;
+ find('#fs-next').disabled=step===steps.length-1;
+ find('#fs-play').textContent=playing?'暂停':step===steps.length-1&&frac===1?'重播':'播放';
+ draw();
+}
+function tick(now){
+ if(!playing)return;
+ if(!stamp)stamp=now;
+ if(now-stamp>=33){
+   frac+=Math.min(100,now-stamp)/steps[step][2];
+   stamp=now;
+   if(frac>=1){
+     if(step<steps.length-1){step++;frac=0}
+     else {frac=1;playing=false}
+     sync();
+   }else draw();
+ }
+ if(visible && playing)frame=requestAnimationFrame(tick);
+}
+function start(){
+ cancelAnimationFrame(frame);stamp=0;sync();
+ if(visible && playing)frame=requestAnimationFrame(tick);
+}
+function jump(i,run){
+ step=Math.min(steps.length-1,Math.max(i,0));playing=run;
+ frac=run?0:.94;start();
+}
+tabs.forEach((b,i)=>b.onclick=()=>jump(i,!reduce));
+find('#fs-prev').onclick=()=>jump(step-1,false);
+find('#fs-next').onclick=()=>jump(step+1,false);
+find('#fs-play').onclick=()=>{
+ if(!playing&&step===steps.length-1&&frac===1){jump(0,true);return}
+ if(!playing&&frac===.94)frac=0;
+ playing=!playing;start();
+};
+
+new ResizeObserver(([entry])=>{
+  const width=entry.contentRect.width;
+  if(width!==W){W=width;draw()}
+}).observe(board);
+W=board.getBoundingClientRect().width;
+if(reduce)frac=.94;
+start();
+new IntersectionObserver(([entry])=>{
+  visible=entry.isIntersecting;
+  start();
+},{threshold:0.4}).observe(board);
+})();
+</script>
+
+<style>
+  #shard-lab {
+    --background: var(--paper-strong);
+    --foreground: var(--ink);
+    --viz-series-1: #15877a;
+    --viz-series-2: #dc8845;
+    --viz-series-3: #557db6;
+    --viz-series-4: #a86387;
+    container-type: inline-size;
+    padding: clamp(12px, 3vw, 24px);
+    background: var(--background);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    font-size: 1rem;
+    line-height: 1.55;
+  }
+  #shard-lab h3 {margin: 0; font-size: 1.12rem; color: var(--accent-dark)}
+  .text-small {font-size: .85rem; color: var(--ink-soft); margin-top: 3px}
+  .viz-row {display: flex; align-items: center; flex-wrap: wrap; gap: 8px}
+  .viz-row[role=group] {margin-top: 16px}
+  .btn {background: var(--background); border: 1px solid var(--line); border-radius: 9px; padding: 7px 14px; min-height: 42px; cursor: pointer; font-size: .88rem; font-weight: 600; color: var(--ink)}
+  .btn:disabled {opacity: .45; cursor: default}
+  .btn:enabled:hover {border-color: var(--accent)}
+  .btn[aria-pressed=true] {background: var(--accent-soft); color: var(--accent-dark); border-color: var(--accent)}
+  .btn-primary {color: var(--paper-strong); background: var(--accent-dark); border-color: var(--accent-dark)}
+  #fs-count {margin-left: auto; font-variant-numeric: tabular-nums}
+  #fs-stage {display: block; width: 100%; margin: 12px 0; height: 350px}
+  #fs-detail {border-left: 3px solid var(--accent); padding-left: 14px; min-height: 82px}
+  #fs-note {margin-top: 5px; color: var(--ink-soft); font-size: .95rem}
+  .progress {height: 4px; border-radius: 5px; background: var(--paper-muted); overflow: hidden; margin: 16px 0}
+  .progress-bar {height: 100%; background: var(--accent)}
+  @container (max-width: 510px) {
+    #fs-detail {min-height: 110px; padding-left: 10px}
+    #shard-lab h3 {font-size: 1rem}
+    .btn {font-size: .8rem; padding: 5px 8px; min-height: 44px}
+    .viz-row {gap: 5px}
+    #fs-count {font-size: .76rem}
+  }
+</style>

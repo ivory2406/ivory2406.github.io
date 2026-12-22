@@ -88,21 +88,29 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <section class="topic-section shell" aria-labelledby="frontier-heading">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">Research notes / 2026.12.16</p>
+        <p class="eyebrow">Research notes / 2026.12.22</p>
         <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
       </div>
-      <p>从 KV Cache 的位置与流动，到实时模型、视频生成与数字人加速。以架构图建立直觉，以版本和可比较的性能口径支持选型。</p>
+      <p>用动画看四张 GPU 如何分工，跟着一次请求理解 KV Cache 的流动，再对照实时模型、视频生成与数字人的性能数据。</p>
     </div>
     <div class="topic-grid research-grid">
       <div class="latest-research">
         <LessonCard
-          href="/learn/vllm-pd-mtp/"
-          chapter="02·D · SERVING LAB"
-          title="vLLM 的 PD 分离怎么配？从 MTP 到 DSpark"
-          description="拖动草稿深度，观察一次验证能输出几个 token。估算 P/D 副本数，再用双卡 NIXL 示例跑通请求。"
-          tags={["vLLM", "MTP", "DSpark", "容量规划"]}
+          href="/learn/fsdp/"
+          chapter="05·B · TRAINING"
+          title="动画看懂 FSDP：四张 GPU 怎么分工？"
+          description="同一个四层模型，按层切、按矩阵切和按参数分片有什么区别？跟着一行权重，走完从收集到更新的九步动画。"
+          tags={["FSDP", "TP", "PP", "交互动画"]}
+          accent="warm"
         />
       </div>
+      <LessonCard
+        href="/learn/vllm-pd-mtp/"
+        chapter="02·D · SERVING LAB"
+        title="vLLM 的 PD 分离怎么配？从 MTP 到 DSpark"
+        description="拖动草稿深度，观察一次验证能输出几个 token。估算 P/D 副本数，再用双卡 NIXL 示例跑通请求。"
+        tags={["vLLM", "MTP", "DSpark", "容量规划"]}
+      />
       <LessonCard
         href="/learn/video-models-top10/"
         chapter="VIDEO / 2026.12.12"
