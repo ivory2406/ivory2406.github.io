@@ -1,0 +1,520 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+
+const toc = [
+  { depth: 2, slug: "assumptions", text: "怎么算的" },
+  { depth: 2, slug: "cost", text: "租金与电费总表" },
+  { depth: 2, slug: "overseas", text: "海外云时租参考" },
+  { depth: 2, slug: "who", text: "谁在用哪张卡" },
+  { depth: 2, slug: "takeaways", text: "读表要点" },
+  { depth: 2, slug: "sources", text: "数据来源" },
+];
+
+// 电费口径：卡功耗 × 整机分摊系数 × PUE × 24h × 电价
+const power = { serverFactor: 1.5, pue: 1.3, price: 0.6 };
+const dailyPower = (watts: number) =>
+  (watts / 1000) * power.serverFactor * power.pue * 24 * power.price;
+
+interface Card {
+  name: string;
+  vendor: "nvidia" | "domestic";
+  memory: string;
+  watts: number;
+  wattsNote?: string;
+  // 国内单卡月租（元），[低, 高]；null 表示没有公开租价
+  rent: [number, number] | null;
+  rentNote: string;
+}
+
+const cards: Card[] = [
+  { name: "B200", vendor: "nvidia", memory: "192GB HBM3e", watts: 1000, rent: null, rentNote: "受出口管制，国内无公开租价" },
+  { name: "H200", vendor: "nvidia", memory: "141GB HBM3e", watts: 700, rent: [10000, 10000], rentNote: "8 卡整机约 8 万元/月（1 年期）" },
+  { name: "H100", vendor: "nvidia", memory: "80GB HBM3", watts: 700, rent: [8375, 8500], rentNote: "8 卡整机 6.7–6.8 万元/月（1 年期）" },
+  { name: "H800", vendor: "nvidia", memory: "80GB HBM3", watts: 700, rent: [7875, 8000], rentNote: "8 卡整机 6.3–6.4 万元/月" },
+  { name: "H20", vendor: "nvidia", memory: "96GB / 141GB", watts: 400, rent: [4375, 6563], rentNote: "8 卡整机 3.5–5.25 万元/月，141G 版更贵" },
+  { name: "昇腾 910C", vendor: "domestic", memory: "128GB HBM2e", watts: 330, wattsNote: "310–350W", rent: [8500, 11200], rentNote: "华泰证券 2026 年招标中标/候选报价" },
+  { name: "昇腾 910B", vendor: "domestic", memory: "64GB HBM2e", watts: 350, rent: [1560, 2500], rentNote: "8 卡整机 1.25–2 万元/月；SMM 指数约 3.39 元/卡·时" },
+  { name: "寒武纪 思元590", vendor: "domestic", memory: "64GB", watts: 300, wattsNote: "250–350W", rent: null, rentNote: "以采购为主，单卡约 4.8–5.6 万元" },
+  { name: "海光 DCU K100", vendor: "domestic", memory: "64GB HBM2e", watts: 325, wattsNote: "300–350W", rent: null, rentNote: "以采购为主，单卡约 5–8 万元" },
+  { name: "昆仑芯 P800", vendor: "domestic", memory: "96GB", watts: 400, rent: null, rentNote: "主要在百度智能云内部，按云服务计费" },
+];
+
+const yuan = (n: number) => Math.round(n).toLocaleString("en-US");
+const range = ([lo, hi]: [number, number], div = 1) =>
+  Math.round(lo / div) === Math.round(hi / div) ? yuan(lo / div) : `${yuan(lo / div)}–${yuan(hi / div)}`;
+
+const rows = cards.map((card) => {
+  const power = dailyPower(card.watts);
+  const dailyRent = card.rent ? ([card.rent[0] / 30, card.rent[1] / 30] as [number, number]) : null;
+  const ratio = dailyRent ? ([power / dailyRent[1], power / dailyRent[0]] as [number, number]) : null;
+  return { ...card, power, dailyRent, ratio };
+});
+
+const pct = (n: number) => `${(n * 100).toFixed(n < 0.1 ? 1 : 0)}%`;
+const pctRange = ([lo, hi]: [number, number]) => (pct(lo) === pct(hi) ? pct(lo) : `${pct(lo)}–${pct(hi)}`);
+
+// 海外：Mercatus GPU Index（2026-09），美元/卡·时；月租按 730 小时
+const overseas = [
+  { name: "H100", avg: 3.84, low: 1.79, high: 12.52, providers: 27 },
+  { name: "H200", avg: 4.43, low: 2.25, high: 11.71, providers: 20 },
+  { name: "B200", avg: 6.39, low: 3.74, high: 16.14, providers: 12 },
+];
+
+const users = [
+  {
+    card: "H100 / H200 / GB200",
+    who: "OpenAI、Meta、xAI、Anthropic",
+    use: "前沿模型训练 + 推理",
+    note: "海外主力；Anthropic 同时使用 Google TPU、AWS Trainium，并签下 AMD MI450",
+  },
+  {
+    card: "H800",
+    who: "DeepSeek",
+    use: "训练",
+    note: "DeepSeek-V3 技术报告：2,048 张 H800 完成训练",
+  },
+  {
+    card: "H100 / H800 / A800（国内存量）",
+    who: "字节、阿里、腾讯；月之暗面、MiniMax 等",
+    use: "训练 + 推理",
+    note: "互联网大厂持有约 60–65% 高端卡，初创大模型公司约 15%",
+  },
+  {
+    card: "H20",
+    who: "字节、阿里、腾讯等国内大厂",
+    use: "推理为主",
+    note: "合规特供版，算力低但显存大，适合跑推理",
+  },
+  {
+    card: "昇腾 910B（Atlas 800T A2）",
+    who: "科大讯飞、智谱",
+    use: "训练",
+    note: "讯飞星火 X2-Flash 在 910B 集群训练；智谱 GLM-Image 自回归基座在 Atlas 800T A2 上全流程训练",
+  },
+  {
+    card: "昇腾 910C / 超节点",
+    who: "金融、政企（如华泰证券）；DeepSeek-V4 推理适配",
+    use: "训练 + 推理",
+    note: "华泰证券通过华为云专有云租用 192 张；华为超节点全系适配 DeepSeek-V4",
+  },
+  {
+    card: "昆仑芯 P800",
+    who: "百度",
+    use: "训练 + 推理",
+    note: "文心 5.1 重要版本在昆仑芯万卡集群完成训练；百度智能云对外提供",
+  },
+  {
+    card: "寒武纪 思元590",
+    who: "字节跳动（最大客户）、百度、阿里",
+    use: "推理为主",
+    note: "字节曾贡献寒武纪约 80% 营收",
+  },
+  {
+    card: "海光 DCU K100",
+    who: "运营商、金融、政务",
+    use: "推理、中小模型",
+    note: "兼容类 CUDA 生态，多为百卡级项目，大模型公司采用较少",
+  },
+];
+
+const sources = [
+  ["算力租赁行业调研（新浪财经，2026-05）", "https://finance.sina.com.cn/roll/2026-05-20/doc-inhypxki6910076.shtml"],
+  ["华为云昇腾 910C 专有云招标 8500 元/月（新浪财经，2026-03）", "https://finance.sina.com.cn/wm/2026-03-25/doc-inhsfvzk6478059.shtml"],
+  ["2026 年 GPU 算力租赁行情全解读（知乎）", "https://zhuanlan.zhihu.com/p/2088966009961050708"],
+  ["SMM GPU 算力租赁价格指数", "https://aidc.smm.cn/"],
+  ["ComputeIndex 算力市场行情", "https://computeindex.net/market"],
+  ["GPU 算力芯片参考价格（安易数据，2026-07）", "https://www.anyidata.com/geopedia/gpu-price.html"],
+  ["GPU Rental Prices: H100, H200, B200（Mercatus）", "https://www.mercatus-ai.com/blog/gpu-rental-prices"],
+  ["GPU Rental Prices, Mid-2026（DataStorage）", "https://datastorage.com/articles/gpu-rental-prices-mid-2026-what-h100-h200-and-b200-capacity-actually-costs-right-now/"],
+  ["2026 年国产 AI 算力卡选型指南（博客园）", "https://www.cnblogs.com/zhangxinghe/p/21952511"],
+  ["寒武纪成字节供应商（新浪）", "https://www.sina.cn/news/detail/5311178444374245.html"],
+  ["寒武纪盈利与字节跳动（虎嗅）", "https://www.huxiu.com/article/4842265.html"],
+  ["昆仑芯完成文心 5.1 重要版本训练（东方财富，2026-05）", "https://finance.eastmoney.com/a/202605133735695612.html"],
+  ["智谱联合华为开源国产芯片训练的 GLM-Image", "https://www.zhipuai.cn/zh/research/158"],
+  ["星火 X2-Flash 基于昇腾 910B 集群训练（IT之家）", "https://www.ithome.com/0/944/943.htm"],
+  ["国产芯片与超节点放量在即（东吴证券，2026-08）", "https://pdf.dfcfw.com/pdf/H3_AP202608301828714115_1.pdf"],
+  ["AMD to supply Anthropic with 2GW of MI450（Tom's Hardware）", "https://www.tomshardware.com/tech-industry/amd-to-supply-anthropic-with-2-gigawatts-of-instinct-mi450-gpus"],
+  ["DeepSeek-V3 Technical Report（arXiv:2412.19437）", "https://arxiv.org/abs/2412.19437"],
+];
+---
+
+<ArticleLayout
+  title="GPU 成本速查：英伟达与国产卡的租金、电费和使用者"
+  description="盘点 B200、H200、H100、H800、H20 与昇腾、寒武纪、海光、昆仑芯：国内月租金、每天租金与电费、电费占比，以及主要被哪些模型公司使用。"
+  chapter="03·0"
+  readingTime="约 8 分钟"
+  difficulty="速查"
+  updated="2026-10-10"
+  tags={["GPU", "NPU", "算力租赁", "TCO", "昇腾", "英伟达"]}
+  toc={toc}
+>
+  <div class="takeaway">
+    <span>先记住</span>
+    <p>
+      租一张高端卡，<strong>电费只占租金的 3–8%</strong>，真正贵的是卡本身。国产卡里昇腾 910C
+      的租金已接近 H100，而 910B 只有它的四分之一左右。
+    </p>
+  </div>
+
+  <p class="notice">
+    价格截至 2026 年 10 月，来自公开招标、行业调研和价格指数，<strong>不是成交报价</strong>。国内算力市场
+    2026 年春节后整体上涨约 30%，主流高端卡以 8 卡整机、1 年起租为主，实际价格请以询价为准。
+  </p>
+
+  <h2 id="assumptions">怎么算的</h2>
+
+  <div class="calc">
+    <div><span>月租 → 单卡</span><strong>8 卡整机月租 ÷ 8</strong></div>
+    <div><span>每天租金</span><strong>单卡月租 ÷ 30</strong></div>
+    <div><span>每天电费</span><strong>功耗 × {power.serverFactor} × PUE {power.pue} × 24h × {power.price} 元</strong></div>
+  </div>
+
+  <p>
+    电费里的 <code>{power.serverFactor}</code> 是整机分摊系数：一张卡之外，还要分摊 CPU、内存、网卡和风扇的功耗（例如 8×H100
+    整机约 10 kW，平均每卡远超 700W）。PUE {power.pue} 代表机房制冷等额外开销，{power.price} 元/kWh
+    是国内数据中心常见的工业电价。租赁合同通常已含电费，这里单独算出来，是为了看清成本结构。
+  </p>
+
+  <h2 id="cost">租金与电费总表</h2>
+
+  <div class="table-wrap">
+    <table class="cost-table">
+      <thead>
+        <tr>
+          <th>卡型 · 显存 · 功耗</th>
+          <th class="num">国内月租<br /><small>元/卡</small></th>
+          <th class="num">每天租金<br /><small>元/卡</small></th>
+          <th class="num">每天电费<br /><small>元/卡</small></th>
+          <th class="num">电费 / 租金</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr class="group"><td colspan="5">英伟达</td></tr>
+        {
+          rows.filter((r) => r.vendor === "nvidia").map((r) => (
+            <tr>
+              <td>
+                <strong>{r.name}</strong> <span class="mem">{r.memory} · {r.wattsNote ?? `${r.watts}W`}</span>
+                <small>{r.rentNote}</small>
+              </td>
+              <td class="num">{r.rent ? range(r.rent) : "—"}</td>
+              <td class="num">{r.dailyRent ? range(r.dailyRent) : "—"}</td>
+              <td class="num">{r.power.toFixed(1)}</td>
+              <td class="num">{r.ratio ? pctRange(r.ratio) : "—"}</td>
+            </tr>
+          ))
+        }
+        <tr class="group"><td colspan="5">国产</td></tr>
+        {
+          rows.filter((r) => r.vendor === "domestic").map((r) => (
+            <tr>
+              <td>
+                <strong>{r.name}</strong> <span class="mem">{r.memory} · {r.wattsNote ?? `${r.watts}W`}</span>
+                <small>{r.rentNote}</small>
+              </td>
+              <td class="num">{r.rent ? range(r.rent) : "—"}</td>
+              <td class="num">{r.dailyRent ? range(r.dailyRent) : "—"}</td>
+              <td class="num">{r.power.toFixed(1)}</td>
+              <td class="num">{r.ratio ? pctRange(r.ratio) : "—"}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p class="table-note">
+    “—”表示没有查到可靠的公开租价。功耗写成区间的，电费按中间值计算。H200 只有一个报价来源，所以没有区间。
+  </p>
+
+  <h2 id="overseas">海外云时租参考</h2>
+
+  <p>
+    海外按卡·小时计费，价格差异很大：专业 GPU 云便宜，AWS、Azure、GCP 这类大厂贵 2–3 倍。下表是 Mercatus GPU
+    Index 2026 年 9 月的多家云厂商均价。
+  </p>
+
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>卡型</th>
+          <th class="num">均价<br /><small>$/卡·时</small></th>
+          <th class="num">区间<br /><small>$/卡·时</small></th>
+          <th class="num">折合月租<br /><small>$/卡，730 小时</small></th>
+          <th class="num">样本</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          overseas.map((o) => (
+            <tr>
+              <td><strong>{o.name}</strong></td>
+              <td class="num">{o.avg.toFixed(2)}</td>
+              <td class="num">{o.low.toFixed(2)}–{o.high.toFixed(2)}</td>
+              <td class="num">{yuan(o.avg * 730)}</td>
+              <td class="num">{o.providers} 家</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p>
+    B200 时租最高，但推理吞吐大约是 H100 的 3–4 倍，<strong>按每个 token 算反而最便宜</strong>。比较卡的成本时，
+    应该看“每单位工作量多少钱”，而不是“每小时多少钱”。
+  </p>
+
+  <h2 id="who">谁在用哪张卡</h2>
+
+  <div class="table-wrap">
+    <table class="who-table">
+      <thead>
+        <tr>
+          <th>卡型</th>
+          <th>主要模型公司 / 用户</th>
+          <th>用途</th>
+          <th>依据</th>
+        </tr>
+      </thead>
+      <tbody>
+        {
+          users.map((u) => (
+            <tr>
+              <td><strong>{u.card}</strong></td>
+              <td>{u.who}</td>
+              <td>{u.use}</td>
+              <td class="muted">{u.note}</td>
+            </tr>
+          ))
+        }
+      </tbody>
+    </table>
+  </div>
+
+  <p class="table-note">
+    “用于训练”只列出了有公开报道的案例。多数公司同时用多种卡，“适配”不代表模型是在这张卡上训练的。
+  </p>
+
+  <h2 id="takeaways">读表要点</h2>
+
+  <ol>
+    <li>
+      <strong>电费不是大头。</strong>英伟达高端卡电费约占租金的 5–8%；910B 租金低，电费占比升到 12–19%，
+      但绝对值仍然只是每天 10 元左右。
+    </li>
+    <li>
+      <strong>国产卡价格两极分化。</strong>910C 单卡月租 8,500–11,200 元，与 H100 相当；910B 只要 1,600–2,500 元，
+      是目前租金最低的训练卡。
+    </li>
+    <li>
+      <strong>英伟达在国内仍是商用首选。</strong>行业调研称国内英伟达卡使用率在 90% 以上，80–90% 的商用需求优先选英伟达；
+      国产卡主要用在信创项目和自家体系里（百度用昆仑芯、讯飞和智谱用昇腾、字节大量采购寒武纪）。
+    </li>
+    <li>
+      <strong>国产卡的隐藏成本在适配。</strong>调研中常见的说法是迁移要约半年工程投入。比较总成本时，
+      要把这部分人力算进去，不能只看租金。
+    </li>
+  </ol>
+
+  <h2 id="sources">数据来源</h2>
+
+  <ul class="sources">
+    {
+      sources.map(([title, href]) => (
+        <li><a href={href} target="_blank" rel="noopener">{title}</a></li>
+      ))
+    }
+  </ul>
+
+  <div class="next-card">
+    <span>下一篇 · 03</span>
+    <h3>卡买来之后：GPU 之间怎么连</h3>
+    <p>同样的卡，互联方式不同，多卡性能可以差几倍。接着看 NVLink、PCIe 和拓扑。</p>
+    <a href="/learn/nvlink-pcie/">继续：NVLink 与 PCIe →</a>
+  </div>
+</ArticleLayout>
+
+<style>
+  .takeaway,
+  .next-card {
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+  }
+
+  .takeaway span,
+  .next-card > span {
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+  }
+
+  .takeaway p {
+    margin: 8px 0 0;
+    font-family: Georgia, "Songti SC", "STSong", serif;
+    font-size: 1.22rem;
+    line-height: 1.6;
+  }
+
+  .notice {
+    padding: 14px 16px;
+    border-left: 3px solid var(--warm);
+    border-radius: 4px;
+    background: var(--warm-soft);
+    color: var(--ink-soft);
+    font-size: 0.86rem;
+  }
+
+  .calc {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 10px;
+    margin: 20px 0;
+  }
+
+  .calc > div {
+    padding: 14px;
+    border-radius: var(--radius-sm);
+    background: var(--paper-muted);
+  }
+
+  .calc span {
+    display: block;
+    color: var(--ink-faint);
+    font-size: 0.72rem;
+  }
+
+  .calc strong {
+    font-size: 0.86rem;
+  }
+
+  .table-wrap {
+    margin: 22px 0 10px;
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper-strong);
+  }
+
+  .table-wrap table {
+    display: table;
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    font-size: 0.84rem;
+  }
+
+  .table-wrap th,
+  .table-wrap td {
+    padding: 10px 12px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .table-wrap tbody tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .table-wrap th {
+    background: var(--paper-muted);
+    color: var(--ink-soft);
+    font-size: 0.76rem;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+
+  .table-wrap th small {
+    color: var(--ink-faint);
+    font-weight: 500;
+  }
+
+  .table-wrap .num {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .table-wrap td small {
+    display: block;
+    margin-top: 2px;
+    color: var(--ink-faint);
+    font-size: 0.7rem;
+    line-height: 1.4;
+  }
+
+  .cost-table td:first-child {
+    min-width: 230px;
+  }
+
+  .mem {
+    color: var(--ink-faint);
+    white-space: nowrap;
+    font-size: 0.72rem;
+  }
+
+  .cost-table tbody tr:not(.group):hover,
+  .who-table tbody tr:hover {
+    background: var(--accent-soft);
+  }
+
+  .group td {
+    padding: 6px 12px;
+    background: rgba(235, 228, 215, 0.5);
+    color: var(--accent-dark);
+    font-size: 0.7rem;
+    font-weight: 850;
+    letter-spacing: 0.12em;
+  }
+
+  .who-table td:first-child {
+    min-width: 140px;
+  }
+
+  .who-table td:nth-child(3) {
+    white-space: nowrap;
+  }
+
+  .muted {
+    color: var(--ink-soft);
+    font-size: 0.78rem;
+  }
+
+  .table-note {
+    color: var(--ink-faint);
+    font-size: 0.78rem;
+  }
+
+  .sources {
+    font-size: 0.84rem;
+  }
+
+  .next-card {
+    margin-top: 48px;
+    background: var(--warm-soft);
+  }
+
+  .next-card h3 {
+    margin-top: 10px;
+  }
+
+  .next-card a {
+    display: inline-flex;
+    margin-top: 8px;
+    color: var(--warm);
+    font-weight: 800;
+    text-decoration: none;
+  }
+
+  @media (max-width: 640px) {
+    .calc {
+      grid-template-columns: 1fr;
+    }
+  }
+</style>
