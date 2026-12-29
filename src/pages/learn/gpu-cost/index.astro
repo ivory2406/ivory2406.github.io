@@ -2,7 +2,7 @@
 import ArticleLayout from "../../../layouts/ArticleLayout.astro";
 
 const toc = [
-  { depth: 2, slug: "blackwell", text: "B200、B300、GB200 显存" },
+  { depth: 2, slug: "blackwell", text: "单卡与单节点显存" },
   { depth: 2, slug: "assumptions", text: "怎么算的" },
   { depth: 2, slug: "cost", text: "租金与电费总表" },
   { depth: 2, slug: "overseas", text: "海外云时租参考" },
@@ -16,14 +16,27 @@ const power = { serverFactor: 1.5, pue: 1.3, price: 0.6 };
 const dailyPower = (watts: number) =>
   (watts / 1000) * power.serverFactor * power.pue * 24 * power.price;
 
-const blackwell = [
-  { name: "B200", nominal: 192, vram: 180, system: "DGX B200", count: 8,
-    url: "https://docs.nvidia.com/dgx/dgxb200-user-guide/introduction-to-dgxb200.html" },
-  { name: "B300", nominal: 288, vram: 288, system: "DGX B300", count: 8,
-    url: "https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html" },
-  { name: "GB200", nominal: 192, vram: 186, system: "GB200 超级芯片", count: 2,
-    url: "https://www.nvidia.com/en-us/data-center/gb200-nvl72/" },
+const hopperGuide = "https://docs.nvidia.com/dgx/dgxh100-user-guide/introduction-to-dgxh100.html";
+const hopper = [
+  { name: "H100", vram: 80, system: "DGX H100", count: 8, url: hopperGuide },
+  { name: "H200", vram: 141, system: "DGX H200", count: 8, url: hopperGuide },
 ] as const;
+
+const blackwell = [
+  { name: "B200", vram: 180, system: "DGX B200", count: 8,
+    url: "https://docs.nvidia.com/dgx/dgxb200-user-guide/introduction-to-dgxb200.html" },
+  { name: "B300", vram: 288, system: "DGX B300", count: 8,
+    url: "https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html" },
+  { name: "GB200", vram: 186, system: "GB200 NVL72 计算托盘", count: 4,
+    url: "https://docs.nvidia.com/dgx/dgxgb200-user-guide/hardware.html" },
+] as const;
+
+const gb200 = blackwell[2];
+const gb200Levels = [
+  { label: "超级芯片", cpus: 1, gpus: 2 },
+  { label: "计算托盘", cpus: 2, gpus: gb200.count },
+  { label: "NVL72 整柜", cpus: 36, gpus: 18 * gb200.count },
+];
 
 interface Card {
   name: string;
@@ -44,7 +57,7 @@ const cards: Card[] = [
     rentNote: {
       B200: "受出口管制，国内无公开租价",
       B300: "按单 GPU 列示",
-      GB200: "按单 GPU 列示，双 GPU 合计 372 GB",
+      GB200: "每个计算托盘 4 颗 GPU，共 744 GB",
     }[name],
   })),
   { name: "H200", vendor: "nvidia", memory: "141GB HBM3e", watts: 700, rent: [10000, 10000], rentNote: "8 卡整机约 8 万元/月（1 年期）" },
@@ -159,7 +172,7 @@ const sources = [
 
 <ArticleLayout
   title="GPU 成本速查：英伟达与国产卡的租金、电费和使用者"
-  description="对照 B200、B300、GB200 的单 GPU 显存和整机容量，查阅英伟达与国产卡的租金、电费及使用案例。"
+  description="对照 H100、H200、B200、B300 和 GB200 的单卡、单节点显存与 NVL72 整柜容量，查阅英伟达与国产卡的租金、电费及使用案例。"
   chapter="03·0"
   readingTime="约 8 分钟"
   difficulty="速查"
@@ -180,58 +193,76 @@ const sources = [
     2026 年春节后整体上涨约 30%，主流高端卡以 8 卡整机、1 年起租为主，实际价格请以询价为准。
   </p>
 
-  <h2 id="blackwell">B200、B300、GB200 显存</h2>
+  <h2 id="blackwell">一台服务器有几张 GPU？</h2>
   <p>
-    估算单张 GPU 能装多大的模型，先看<strong>单 GPU 显存</strong>。
-    GB200 超级芯片由一颗 Grace CPU 和两颗 Blackwell GPU 组成。两颗 GPU 合计 372 GB，每颗 186 GB。
-    这里仅统计 GPU 显存，Grace CPU 的内存另计。
+    <strong>DGX B200 和 DGX B300 都是 8 卡服务器。</strong>
+    在 DGX GB200 NVL72 中，一个计算托盘（一个节点）有 4 颗 GPU，整柜有 18 个这样的节点。
+    下表按 NVIDIA 的标准 DGX 配置比较，其他厂商的服务器和云实例可能不同。
   </p>
   <div class="table-wrap">
-    <table class="memory-table" aria-label="Blackwell 单 GPU HBM3e 显存与系统总量对照">
+    <table class="memory-table" aria-label="NVIDIA DGX 单卡显存、单节点 GPU 数与总显存">
       <thead>
         <tr>
           <th scope="col">型号</th>
           <th scope="col" class="num">单 GPU 显存</th>
-          <th scope="col" class="num">标称容量<br /><small>每颗 GPU</small></th>
-          <th scope="col">系统合计</th>
+          <th scope="col" class="num">每节点卡数</th>
+          <th scope="col" class="num">单节点显存</th>
+          <th scope="col">对应设备</th>
         </tr>
       </thead>
       <tbody>
-        {blackwell.map((gpu) => (
+        {[...hopper, ...blackwell].map((gpu) => (
           <tr>
             <td><strong>{gpu.name}</strong></td>
-            <td class="num"><strong>{gpu.vram} GB</strong></td>
-            <td class="num">{gpu.nominal} GB</td>
-            <td>
-              <a href={gpu.url}>{gpu.system}</a>
-              <br />{gpu.count} × {gpu.vram} GB = {yuan(gpu.count * gpu.vram)} GB
-            </td>
+            <td class="num">{gpu.vram} GB</td>
+            <td class="num"><strong>{gpu.count} 卡</strong></td>
+            <td class="num">{yuan(gpu.count * gpu.vram)} GB</td>
+            <td><a href={gpu.url}>{gpu.system}</a></td>
           </tr>
         ))}
       </tbody>
     </table>
   </div>
   <p>
-    三款均使用 HBM3e。单 GPU 显存取自
-    <a href="https://docs.nvidia.com/nim/large-language-models/reference/support-matrix">NVIDIA NIM 的 VRAM per GPU 表</a>。
-    部分资料将 B200 和 GB200 列为 192 GB，采用的是
-    <a href="https://docs.nvidia.com/nim/cosmos/latest/support-matrix.html">NVIDIA 列出的标称容量</a>。
-    实际部署还需给驱动、框架和计算缓冲区留出空间。
+    B200、B300、GB200 均使用 HBM3e。表中采用
+    <a href="https://docs.nvidia.com/nim/large-language-models/reference/support-matrix">NVIDIA NIM 单 GPU 显存规格</a>。
+    如果按<a href="https://docs.nvidia.com/nim/cosmos/latest/support-matrix.html">标称容量</a>看，
+    B200 和 GB200 每颗为 192 GB，B300 为 288 GB。部署时还需为驱动、框架和计算缓冲区留出空间。
+  </p>
+
+  <h3 id="gb200">GB200 的 2 卡、4 卡和 72 卡分别指什么？</h3>
+  <div class="gb-levels">
+    {gb200Levels.map((level) => (
+      <div>
+        <b>{level.label}</b>
+        <strong>{level.gpus} × {gb200.vram} GB</strong>
+        <span>{level.cpus} 颗 Grace CPU</span>
+        <span>显存合计 {yuan(level.gpus * gb200.vram)} GB</span>
+      </div>
+    ))}
+  </div>
+  <p>
+    两颗 GB200 超级芯片组成一个计算托盘。18 个托盘通过 NVLink 互联，构成
+    <a href="https://www.nvidia.com/en-us/data-center/gb200-nvl72/">GB200 NVL72</a>，
+    整柜合计约 13.4 TB GPU 显存，另有 Grace CPU 内存。单个模型要跨 GPU 使用这些显存，需要相应的切分或并行方案。
   </p>
   <p>
-    <a href="https://www.nvidia.com/en-us/data-center/gb200-nvl72/">GB200 NVL72</a> 整柜有 72 颗 GPU，
-    合计约 13.4 TB 显存。若要用多颗 GPU 装下同一个模型，还需相应的模型切分或并行方案。
+    <strong>同样申请 8 颗 GPU，部署方式也会不同。</strong>
+    在 DGX B200 上，一个节点就能满足需求。在 GB200 NVL72 上，至少要跨两个计算托盘。
+    规划 8 路张量并行（TP=8）时，还要确认调度器分配的 GPU 是否位于同一个
+    <a href="/learn/nvlink-pcie/">NVLink 互联域</a>。仅凭卡数无法判断通信性能。
   </p>
 
   <h2 id="assumptions">怎么算的</h2>
 
   <div class="calc">
-    <div><span>月租 → 单卡</span><strong>8 卡整机月租 ÷ 8</strong></div>
+    <div><span>月租 → 单卡</span><strong>整机月租 ÷ 所含 GPU 数</strong></div>
     <div><span>每天租金</span><strong>单卡月租 ÷ 30</strong></div>
     <div><span>每天电费</span><strong>功耗 × {power.serverFactor} × PUE {power.pue} × 24h × {power.price} 元</strong></div>
   </div>
 
   <p>
+    按整机报价时，DGX B200 的月租除以 8，GB200 单托盘报价除以 4，NVL72 整柜报价除以 72。
     电费里的 <code>{power.serverFactor}</code> 是整机分摊系数：一张卡之外，还要分摊 CPU、内存、网卡和风扇的功耗（例如 8×H100
     整机约 10 kW，平均每卡远超 700W）。PUE {power.pue} 代表机房制冷等额外开销，{power.price} 元/kWh
     是国内数据中心常见的工业电价。租赁合同通常已含电费，这里单独算出来，是为了看清成本结构。
@@ -517,12 +548,51 @@ const sources = [
     white-space: nowrap;
   }
 
-  .memory-table td:nth-child(2) {
+  .gb-levels {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin: 18px 0;
+  }
+
+  .gb-levels > div {
+    display: grid;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    background: var(--paper-strong);
+    font-size: 0.86rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .gb-levels strong {
+    font-size: 1.15rem;
+    color: var(--accent-dark);
+  }
+
+  .gb-levels span {
+    color: var(--ink-soft);
+  }
+
+  .memory-table td:nth-child(3) {
     background: var(--accent-soft);
     font-size: 1rem;
   }
 
   @media (max-width: 640px) {
+    .gb-levels {
+      grid-template-columns: 1fr;
+    }
+
+    .gb-levels > div {
+      grid-template-columns: 1fr auto;
+      align-items: center;
+    }
+
+    .gb-levels :is(strong, span:last-child) {
+      text-align: right;
+    }
+
     .memory-table :is(th, td) {
       padding: 8px;
     }
