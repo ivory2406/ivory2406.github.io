@@ -1,0 +1,115 @@
+---
+const rubinSpec = "https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/";
+const platforms = [
+  { name: "H100 SXM", family: "Hopper", memory: 80, bw: 3.35, fp8: 1.979, bf16: 0.9895, link: 0.9, group: 8, totalBw: 26.8, url: "https://www.nvidia.com/en-us/data-center/h100/" },
+  { name: "H200 SXM", family: "Hopper", memory: 141, bw: 4.8, fp8: 1.979, bf16: 0.9895, link: 0.9, group: 8, totalBw: 38.4, url: "https://www.nvidia.com/en-us/data-center/h200/" },
+  { name: "HGX B200", family: "Blackwell", memory: 180, bw: 8, fp8: 4.5, bf16: 2.25, link: 1.8, group: 8, totalBw: 64, url: "https://developer.nvidia.com/blog/nvidia-blackwell-sets-stac-ai-record-for-llm-inference-in-finance/" },
+  { name: "GB200 NVL72", family: "Blackwell", memory: 186, bw: 8, fp8: 5, bf16: 2.5, link: 1.8, group: 72, totalBw: 576, url: "https://www.nvidia.com/en-us/data-center/gb200-nvl72/" },
+  { name: "HGX B300", family: "Blackwell Ultra", memory: 270, bw: 7.7, fp8: 4.5, bf16: 2.25, link: 1.8, group: 8, totalBw: 62, url: "https://resources.nvidia.com/en-us-blackwell-architecture/blackwell-ultra-datasheet?lx=AJq6FY" },
+  { name: "GB300 NVL72", family: "Blackwell Ultra", memory: 279, bw: 8, fp8: 5, bf16: 2.5, link: 1.8, group: 72, totalBw: 576, url: "https://www.nvidia.com/en-us/data-center/gb300-nvl72/" },
+  { name: "Rubin NVL8", family: "Rubin · AWS P7", memory: 252, bw: 16, fp8: 130 / 8, bf16: 4, link: 3, group: 8, totalBw: 130, url: "https://aws.amazon.com/ec2/instance-types/p7/" },
+  { name: "Vera Rubin NVL72", family: "Rubin · AWS P7", memory: 288, bw: 19.2, fp8: 17.5, bf16: 4, link: 3, group: 72, totalBw: 1400, url: rubinSpec },
+];
+const format = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 2 });
+const base = platforms[0], rubin = platforms[platforms.length - 1];
+const ratios = [
+  ["显存容量", rubin.memory / base.memory],
+  ["显存带宽", rubin.bw / base.bw],
+  ["FP8 算力", rubin.fp8 / base.fp8],
+  ["BF16 算力", rubin.bf16 / base.bf16],
+  ["NVLink 带宽", rubin.link / base.link],
+] as const;
+const views = [
+  { title: "单 GPU 性能", columns: ["显存", "显存带宽", "FP8", "BF16", "NVLink"],
+    units: ["GB", "TB/s", "PFLOPS", "PFLOPS", "TB/s"],
+    values: (p: typeof base) => [p.memory, p.bw, p.fp8, p.bf16, p.link] },
+  { title: "节点与整柜", columns: ["每节点 GPU", "同域 GPU", "域内显存合计", "总显存带宽"],
+    units: ["颗", "颗", "GB", "TB/s"],
+    values: (p: typeof base) => [p.group === 72 ? 4 : 8, p.group, p.group * p.memory, p.totalBw] },
+];
+---
+<section class="compare" aria-label="英伟达八种 GPU 配置比较">
+  <div class="options" hidden role="group" aria-label="选择比较维度">
+    {views.map((v,i) => <button type="button" aria-pressed={i === 0} aria-controls={`perf-${i}`}>{v.title}</button>)}
+  </div>
+  {views.map((v,i) => (
+    <div class="view" id={`perf-${i}`}>
+      <table aria-label={v.title}>
+        <thead>
+          <tr><th scope="col">型号 / 平台</th>
+            {v.columns.map((col,k) => <th scope="col">{col}<small>{v.units[k]}</small></th>)}
+          </tr>
+        </thead>
+        <tbody>
+          {platforms.map(p => (
+            <tr>
+              <th scope="row"><a href={p.url}>{p.name}</a><small>{p.family}</small></th>
+              {v.values(p).map((value,k) => (
+                <td><span>{v.columns[k]}</span><b>{format(value)}<em> {v.units[k]}</em></b></td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="note">{i === 0
+        ? "FP8 和 BF16 均为稠密 Tensor Core 理论峰值。NVLink 按每颗 GPU 的双向带宽列示，实际通信速率受拓扑和负载影响。"
+        : "同域指同一个 NVLink 互联域。8 卡按单台服务器、72 卡按整柜比较。显存按单卡相加，带宽优先采用厂商公布的系统总值，可能与单卡取整后相乘略有差异。"}
+      </div>
+    </div>
+  ))}
+</section>
+<figure>
+  <figcaption>Vera Rubin NVL72 与 H100 SXM 的单 GPU 指标对比</figcaption>
+  {ratios.map(([label,ratio]) => (
+    <div class="measure"><span>{label}</span><div><i style={`width:${ratio * 10}%`}></i></div><b>{format(ratio)} 倍</b></div>
+  ))}
+  <div class="note">每行只比较一个硬件指标，竖线代表 H100 的 1 倍基准。实际任务的加速比还取决于模型和并行方案。</div>
+</figure>
+<script>
+  const group = document.querySelector<HTMLElement>(".compare .options");
+  if (group) {
+    const buttons = group.querySelectorAll("button");
+    function select(active: HTMLButtonElement) {
+      buttons.forEach(button => {
+        const selected = button === active;
+        button.setAttribute("aria-pressed", String(selected));
+        document.getElementById(button.getAttribute("aria-controls")!)!.hidden = !selected;
+      });
+    }
+    buttons.forEach(button => button.addEventListener("click", () => select(button)));
+    select(buttons[0]);
+    group.hidden = false;
+  }
+</script>
+<style>
+  .compare, figure {container-type:inline-size; margin: 1.5rem 0; font-size: .9rem; font-variant-numeric:tabular-nums}
+  .options:not([hidden]) {display:flex; gap:8px; margin-bottom:14px}
+  button {border:1px solid var(--line); border-radius:9px; padding:7px 13px; background:var(--paper-strong); color:var(--ink); font-size:.87rem; cursor:pointer; min-height:44px}
+  button[aria-pressed=true] {color:var(--paper-strong); background:var(--accent-dark); border-color:var(--accent-dark)}
+  .view {margin-bottom:18px}
+  .compare table {display:table; width:100%; margin:0; background:var(--paper-strong); font-size:.85rem; line-height:1.45}
+  .compare :is(th,td) {text-align:right; min-width:0; padding:10px 9px; vertical-align:middle}
+  .compare th:first-child {text-align:left}
+  .compare tbody th {background:transparent}
+  .compare tbody tr:nth-last-child(-n+2) {background:var(--accent-soft)}
+  small {display:block; color:var(--ink-soft); font-size:.75rem; font-weight:400}
+  .compare td :is(span,em) {display:none}
+  .compare b {font-weight:550}
+  .note {font-size:.82rem; color:var(--ink-soft); margin-top:12px; line-height:1.65}
+  figure {background:var(--paper-strong); border:1px solid var(--line); padding:clamp(12px,3vw,24px); border-radius:var(--radius-md)}
+  figcaption {font-weight:700; margin-bottom:14px}
+  .measure {display:grid; grid-template-columns:6rem 1fr 4rem; gap:8px; align-items:center; font-size:.84rem; margin:9px 0}
+  .measure div {background:var(--paper-muted); position:relative; border-radius:4px}
+  .measure div::after {content:"";position:absolute;left:10%;top:-2px;bottom:-2px;width:1px;background:var(--ink)}
+  .measure i {display:block; height:14px; background:var(--accent); border-radius:4px}
+  .measure b {text-align:right}
+  @container (max-width: 600px) {
+    .compare :is(table,tbody) {display:block; background:none}
+    .compare thead {position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden}
+    .compare tbody tr {display:grid; grid-template-columns:1fr 1fr; gap:5px 12px; padding:12px; background:var(--paper-strong); border-radius:10px; margin-bottom:10px; border:1px solid var(--line)}
+    .compare :is(th,td) {border:0; padding:0; text-align:left; font-size:.8rem}
+    .compare tbody th {grid-column:1/-1; display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; justify-content:space-between; font-size:.92rem; margin-bottom:3px}
+    .compare td span {display:block; color:var(--ink-soft); font-size:.76rem}
+    .compare td em {display:inline; font-style:normal}
+  }
+</style>

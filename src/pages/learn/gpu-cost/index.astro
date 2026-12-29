@@ -1,7 +1,10 @@
 ---
+import GpuThroughput from "../../../components/GpuThroughput.astro";
 import ArticleLayout from "../../../layouts/ArticleLayout.astro";
 
 const toc = [
+  { depth: 2, slug: "performance", text: "H100 到 Rubin 性能对照" },
+  { depth: 2, slug: "workloads", text: "实测加速与业务选型" },
   { depth: 2, slug: "blackwell", text: "单卡与单节点显存" },
   { depth: 2, slug: "assumptions", text: "怎么算的" },
   { depth: 2, slug: "cost", text: "租金与电费总表" },
@@ -172,9 +175,9 @@ const sources = [
 
 <ArticleLayout
   title="GPU 成本速查：英伟达与国产卡的租金、电费和使用者"
-  description="对照 H100、H200、B200、B300 和 GB200 的单卡、单节点显存与 NVL72 整柜容量，查阅英伟达与国产卡的租金、电费及使用案例。"
+  description="从 H100 到 Vera Rubin，比较单 GPU 算力、显存带宽与整柜容量。结合基准测试，看懂英伟达与国产卡的租金、电费和选型。"
   chapter="03·0"
-  readingTime="约 8 分钟"
+  readingTime="约 11 分钟"
   difficulty="速查"
   updated="2026-12-29"
   tags={["GPU", "NPU", "算力租赁", "TCO", "昇腾", "英伟达"]}
@@ -189,9 +192,76 @@ const sources = [
   </div>
 
   <p class="notice">
-    价格截至 2026 年 10 月，来自公开招标、行业调研和价格指数，<strong>不是成交报价</strong>。国内算力市场
+    硬件规格核对至 2026 年 12 月 29 日。价格截至 2026 年 10 月，来自公开招标、行业调研和价格指数，<strong>不是成交报价</strong>。国内算力市场
     2026 年春节后整体上涨约 30%，主流高端卡以 8 卡整机、1 年起租为主，实际价格请以询价为准。
   </p>
+
+  <h2 id="performance">从 H100 到 Rubin，性能差多少？</h2>
+  <p>
+    <strong>截至 2026 年 12 月 29 日，Rubin 已在 AWS 开放商用。</strong>
+    <a href="https://aws.amazon.com/about-aws/whats-new/2026/12/amazon-ec2-p7-verarubin-rubin-available/">12 月 1 日上线的 P7</a>
+    有两种典型配置。8 卡 P7-Rubin 每颗 GPU 有 252 GB HBM4，Vera Rubin NVL72 每颗有 288 GB。
+    申请同样数量的 GPU，拿到的显存和互联条件也可能不同。
+  </p>
+  <p>
+    从 Hopper 到 Blackwell，再到 Blackwell Ultra 和 Rubin，算力、容量和带宽的增长速度并不相同。
+    例如，从 H100 换到 H200，单卡显存由 80 GB 增至 141 GB，FP8 峰值基本不变。
+    点击表内型号可查看对应规格。
+  </p>
+  <GpuThroughput />
+  <p class="table-note">
+    <a href="https://images.nvidia.com/nvimages/gtc/pdf/GTC2025_Highlights_v2.pdf#page=26">NVIDIA 在 GTC 2025 公布的路线图</a>
+    将 Rubin Ultra 列入 2027 年规划。本表仅比较有公开交付配置的产品。
+  </p>
+
+  <h3>同一代 GPU 为什么有两种显存数字？</h3>
+  <ul>
+    <li>
+      <strong>先核对平台。</strong>
+      上表按 <a href="https://resources.nvidia.com/en-us-blackwell-architecture/blackwell-ultra-datasheet?lx=AJq6FY">Blackwell Ultra 数据表</a>
+      的 HGX B300 和 GB300 每颗 270 GB、279 GB 计算。
+      <a href="https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html">DGX B300 指南</a>列出每颗 288 GB，
+      <a href="https://aws.amazon.com/ec2/instance-types/p6/">AWS P6e-GB300</a> 列出整柜 20.7 TB。
+      采购时用具体实例或整机的规格书核算，容量规划还要扣除运行时占用。
+    </li>
+    <li>
+      <strong>再核对带宽。</strong>
+      <a href="https://developer.nvidia.com/blog/inside-nvidia-rubin-gpu-architecture-powering-the-era-of-agentic-ai/">Rubin 架构说明</a>
+      给出的单颗显存带宽上限为 22 TB/s。
+      <a href="https://aws.amazon.com/ec2/instance-types/p7/">AWS P7 的两种交付配置</a>分别为 16 和 19.2 TB/s。
+    </li>
+    <li>
+      <strong>算力按相同精度比较。</strong>
+      表中将稀疏峰值按厂商说明折算为稠密值，再按 GPU 数量均分系统峰值。例如
+      <a href="https://www.nvidia.com/en-us/data-center/hgx/">HGX Rubin NVL8</a> 的 FP8 整机为 130 PFLOPS，
+      每颗折合 16.25 PFLOPS。<a href="https://www.nvidia.com/en-us/data-center/vera-rubin-nvl72/">Vera Rubin NVL72</a>
+      的 1,260 PFLOPS 除以 72，每颗为 17.5 PFLOPS。这里均为规格推算。
+    </li>
+  </ul>
+
+  <h2 id="workloads">实际任务能快多少？</h2>
+  <p>
+    <a href="https://developer.nvidia.com/blog/nvidia-vera-rubin-nvl72-achieves-up-to-2x-blackwell-ultra-performance-in-mlperf-training-v6-1">MLPerf Training v6.1 的 DeepSeek-V3 671B 测试</a>
+    使用相同的 1,024 颗 GPU。GB300 NVL72 用时 8.03 分钟，Vera Rubin NVL72 用时 4.14 分钟，
+    <strong>这项基准约快 1.94 倍</strong>。计时范围仅覆盖基准规定的训练任务，完整预训练和在线推理需要分别评估。
+  </p>
+  <p>
+    如果两套集群都按实际占用时长计费，完成这次基准的 GPU 费用相同时，Rubin 每卡时租可以达到 GB300 的约 1.94 倍。
+    这个临界值只适用于本次测试，未计网络、存储、排队和起租时长。
+  </p>
+  <div class="table-wrap">
+    <table class="who-table" aria-label="不同工作负载的 GPU 选型和压测指标">
+      <thead><tr><th>工作负载</th><th>建议对照测试</th><th>关键指标</th></tr></thead>
+      <tbody>
+        <tr><td>视频生成 DiT</td><td>同分辨率、采样步数和精度下比较 B200、B300 与 Rubin</td><td>每秒成片成本、生成耗时</td></tr>
+        <tr><td>实时数字人</td><td>用 RTX 5090 或 RTX PRO 6000 做基线，连同编解码一起测</td><td>首帧延迟、持续 FPS</td></tr>
+        <tr><td>LLM Prefill</td><td>固定输入长度和前缀命中率，比较 B200、B300 与 Rubin</td><td>首 token 延迟、输入吞吐</td></tr>
+        <tr><td>Decode 与长上下文</td><td>用 H200、B300 和 Rubin 扫描并发及 KV 占用</td><td>逐 token 延迟、达标并发</td></tr>
+        <tr><td>MoE 与分布式训练</td><td>对比 GB300 与 Vera Rubin 的 NVL72 系统，固定专家分布与总卡数</td><td>跨卡通信耗时、每步耗时</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="table-note">以上为压测建议。相关原理见 <a href="/learn/vllm-pd-mtp/">PD 分离与推理调优</a>和<a href="/learn/parallelism/">模型并行</a>。</p>
 
   <h2 id="blackwell">一台服务器有几张 GPU？</h2>
   <p>
@@ -317,7 +387,7 @@ const sources = [
   </div>
 
   <p class="table-note">
-    “—”表示未收录价格或未估算电费。B300 和 GB200 本次仅补充显存规格，价格仍按 2026 年 10 月的资料列示。功耗写成区间的，电费按中间值计算。H200 只有一个报价来源，所以没有区间。
+    “—”表示未收录价格或未估算电费。价格仍按 2026 年 10 月的资料列示，未用旧卡价格推算 GB300 或 Rubin 的租金。功耗写成区间的，电费按中间值计算。H200 只有一个报价来源，所以没有区间。
   </p>
 
   <h2 id="overseas">海外云时租参考</h2>
@@ -355,8 +425,8 @@ const sources = [
   </div>
 
   <p>
-    B200 时租最高，但推理吞吐大约是 H100 的 3–4 倍，<strong>按每个 token 算反而最便宜</strong>。比较卡的成本时，
-    应该看“每单位工作量多少钱”，而不是“每小时多少钱”。
+    按表内均价，B200 每小时约为 H100 的 1.66 倍。若同一模型在满足相同延迟和质量要求时，
+    B200 的单卡有效吞吐提升超过这一倍数，每百万输出 token 的 GPU 费用就会更低。
   </p>
 
   <h2 id="who">谁在用哪张卡</h2>
