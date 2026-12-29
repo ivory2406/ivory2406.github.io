@@ -2,6 +2,7 @@
 import ArticleLayout from "../../../layouts/ArticleLayout.astro";
 
 const toc = [
+  { depth: 2, slug: "blackwell", text: "B200、B300、GB200 显存" },
   { depth: 2, slug: "assumptions", text: "怎么算的" },
   { depth: 2, slug: "cost", text: "租金与电费总表" },
   { depth: 2, slug: "overseas", text: "海外云时租参考" },
@@ -15,11 +16,20 @@ const power = { serverFactor: 1.5, pue: 1.3, price: 0.6 };
 const dailyPower = (watts: number) =>
   (watts / 1000) * power.serverFactor * power.pue * 24 * power.price;
 
+const blackwell = [
+  { name: "B200", nominal: 192, vram: 180, system: "DGX B200", count: 8,
+    url: "https://docs.nvidia.com/dgx/dgxb200-user-guide/introduction-to-dgxb200.html" },
+  { name: "B300", nominal: 288, vram: 288, system: "DGX B300", count: 8,
+    url: "https://docs.nvidia.com/dgx/dgxb300-user-guide/introduction-to-dgxb300.html" },
+  { name: "GB200", nominal: 192, vram: 186, system: "GB200 超级芯片", count: 2,
+    url: "https://www.nvidia.com/en-us/data-center/gb200-nvl72/" },
+] as const;
+
 interface Card {
   name: string;
   vendor: "nvidia" | "domestic";
   memory: string;
-  watts: number;
+  watts: number | null;
   wattsNote?: string;
   // 国内单卡月租（元），[低, 高]；null 表示没有公开租价
   rent: [number, number] | null;
@@ -27,7 +37,16 @@ interface Card {
 }
 
 const cards: Card[] = [
-  { name: "B200", vendor: "nvidia", memory: "192GB HBM3e", watts: 1000, rent: null, rentNote: "受出口管制，国内无公开租价" },
+  ...blackwell.map(({ name, vram }): Card => ({
+    name, vendor: "nvidia", memory: `${vram} GB HBM3e`,
+    watts: name === "B200" ? 1000 : null,
+    rent: null,
+    rentNote: {
+      B200: "受出口管制，国内无公开租价",
+      B300: "按单 GPU 列示",
+      GB200: "按单 GPU 列示，双 GPU 合计 372 GB",
+    }[name],
+  })),
   { name: "H200", vendor: "nvidia", memory: "141GB HBM3e", watts: 700, rent: [10000, 10000], rentNote: "8 卡整机约 8 万元/月（1 年期）" },
   { name: "H100", vendor: "nvidia", memory: "80GB HBM3", watts: 700, rent: [8375, 8500], rentNote: "8 卡整机 6.7–6.8 万元/月（1 年期）" },
   { name: "H800", vendor: "nvidia", memory: "80GB HBM3", watts: 700, rent: [7875, 8000], rentNote: "8 卡整机 6.3–6.4 万元/月" },
@@ -44,9 +63,9 @@ const range = ([lo, hi]: [number, number], div = 1) =>
   Math.round(lo / div) === Math.round(hi / div) ? yuan(lo / div) : `${yuan(lo / div)}–${yuan(hi / div)}`;
 
 const rows = cards.map((card) => {
-  const power = dailyPower(card.watts);
+  const power = card.watts === null ? null : dailyPower(card.watts);
   const dailyRent = card.rent ? ([card.rent[0] / 30, card.rent[1] / 30] as [number, number]) : null;
-  const ratio = dailyRent ? ([power / dailyRent[1], power / dailyRent[0]] as [number, number]) : null;
+  const ratio = dailyRent && power !== null ? ([power / dailyRent[1], power / dailyRent[0]] as [number, number]) : null;
   return { ...card, power, dailyRent, ratio };
 });
 
@@ -140,11 +159,11 @@ const sources = [
 
 <ArticleLayout
   title="GPU 成本速查：英伟达与国产卡的租金、电费和使用者"
-  description="盘点 B200、H200、H100、H800、H20 与昇腾、寒武纪、海光、昆仑芯：国内月租金、每天租金与电费、电费占比，以及主要被哪些模型公司使用。"
+  description="对照 B200、B300、GB200 的单 GPU 显存和整机容量，查阅英伟达与国产卡的租金、电费及使用案例。"
   chapter="03·0"
   readingTime="约 8 分钟"
   difficulty="速查"
-  updated="2026-10-10"
+  updated="2026-12-29"
   tags={["GPU", "NPU", "算力租赁", "TCO", "昇腾", "英伟达"]}
   toc={toc}
 >
@@ -159,6 +178,49 @@ const sources = [
   <p class="notice">
     价格截至 2026 年 10 月，来自公开招标、行业调研和价格指数，<strong>不是成交报价</strong>。国内算力市场
     2026 年春节后整体上涨约 30%，主流高端卡以 8 卡整机、1 年起租为主，实际价格请以询价为准。
+  </p>
+
+  <h2 id="blackwell">B200、B300、GB200 显存</h2>
+  <p>
+    估算单张 GPU 能装多大的模型，先看<strong>单 GPU 显存</strong>。
+    GB200 超级芯片由一颗 Grace CPU 和两颗 Blackwell GPU 组成。两颗 GPU 合计 372 GB，每颗 186 GB。
+    这里仅统计 GPU 显存，Grace CPU 的内存另计。
+  </p>
+  <div class="table-wrap">
+    <table class="memory-table" aria-label="Blackwell 单 GPU HBM3e 显存与系统总量对照">
+      <thead>
+        <tr>
+          <th scope="col">型号</th>
+          <th scope="col" class="num">单 GPU 显存</th>
+          <th scope="col" class="num">标称容量<br /><small>每颗 GPU</small></th>
+          <th scope="col">系统合计</th>
+        </tr>
+      </thead>
+      <tbody>
+        {blackwell.map((gpu) => (
+          <tr>
+            <td><strong>{gpu.name}</strong></td>
+            <td class="num"><strong>{gpu.vram} GB</strong></td>
+            <td class="num">{gpu.nominal} GB</td>
+            <td>
+              <a href={gpu.url}>{gpu.system}</a>
+              <br />{gpu.count} × {gpu.vram} GB = {yuan(gpu.count * gpu.vram)} GB
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    三款均使用 HBM3e。单 GPU 显存取自
+    <a href="https://docs.nvidia.com/nim/large-language-models/reference/support-matrix">NVIDIA NIM 的 VRAM per GPU 表</a>。
+    部分资料将 B200 和 GB200 列为 192 GB，采用的是
+    <a href="https://docs.nvidia.com/nim/cosmos/latest/support-matrix.html">NVIDIA 列出的标称容量</a>。
+    实际部署还需给驱动、框架和计算缓冲区留出空间。
+  </p>
+  <p>
+    <a href="https://www.nvidia.com/en-us/data-center/gb200-nvl72/">GB200 NVL72</a> 整柜有 72 颗 GPU，
+    合计约 13.4 TB 显存。若要用多颗 GPU 装下同一个模型，还需相应的模型切分或并行方案。
   </p>
 
   <h2 id="assumptions">怎么算的</h2>
@@ -194,12 +256,12 @@ const sources = [
           rows.filter((r) => r.vendor === "nvidia").map((r) => (
             <tr>
               <td>
-                <strong>{r.name}</strong> <span class="mem">{r.memory} · {r.wattsNote ?? `${r.watts}W`}</span>
+                <strong>{r.name}</strong> <span class="mem">{r.memory}{r.watts !== null && ` · ${r.wattsNote ?? r.watts + "W"}`}</span>
                 <small>{r.rentNote}</small>
               </td>
               <td class="num">{r.rent ? range(r.rent) : "—"}</td>
               <td class="num">{r.dailyRent ? range(r.dailyRent) : "—"}</td>
-              <td class="num">{r.power.toFixed(1)}</td>
+              <td class="num">{r.power?.toFixed(1) ?? "—"}</td>
               <td class="num">{r.ratio ? pctRange(r.ratio) : "—"}</td>
             </tr>
           ))
@@ -209,12 +271,12 @@ const sources = [
           rows.filter((r) => r.vendor === "domestic").map((r) => (
             <tr>
               <td>
-                <strong>{r.name}</strong> <span class="mem">{r.memory} · {r.wattsNote ?? `${r.watts}W`}</span>
+                <strong>{r.name}</strong> <span class="mem">{r.memory}{r.watts !== null && ` · ${r.wattsNote ?? r.watts + "W"}`}</span>
                 <small>{r.rentNote}</small>
               </td>
               <td class="num">{r.rent ? range(r.rent) : "—"}</td>
               <td class="num">{r.dailyRent ? range(r.dailyRent) : "—"}</td>
-              <td class="num">{r.power.toFixed(1)}</td>
+              <td class="num">{r.power?.toFixed(1) ?? "—"}</td>
               <td class="num">{r.ratio ? pctRange(r.ratio) : "—"}</td>
             </tr>
           ))
@@ -224,7 +286,7 @@ const sources = [
   </div>
 
   <p class="table-note">
-    “—”表示没有查到可靠的公开租价。功耗写成区间的，电费按中间值计算。H200 只有一个报价来源，所以没有区间。
+    “—”表示未收录价格或未估算电费。B300 和 GB200 本次仅补充显存规格，价格仍按 2026 年 10 月的资料列示。功耗写成区间的，电费按中间值计算。H200 只有一个报价来源，所以没有区间。
   </p>
 
   <h2 id="overseas">海外云时租参考</h2>
@@ -447,6 +509,23 @@ const sources = [
     color: var(--ink-faint);
     font-size: 0.7rem;
     line-height: 1.4;
+  }
+
+  .memory-table :is(th, td) {
+    min-width: 0;
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+
+  .memory-table td:nth-child(2) {
+    background: var(--accent-soft);
+    font-size: 1rem;
+  }
+
+  @media (max-width: 640px) {
+    .memory-table :is(th, td) {
+      padding: 8px;
+    }
   }
 
   .cost-table td:first-child {
