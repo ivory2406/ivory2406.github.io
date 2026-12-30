@@ -5,6 +5,7 @@
       <p class="footer-note">持续补充推理、训练、分布式系统与性能工程笔记。</p>
     </div>
     <div class="footer-links">
+      <a href="/articles/">文章目录</a>
       <a href="/learn/">学习路径</a>
       <a href="/skills/">Skills</a>
       <a href="https://github.com/ivory2406" target="_blank" rel="noreferrer">GitHub</a>
@@ -43,11 +44,13 @@
 
   .footer-links {
     display: flex;
-    gap: 18px;
+    gap: 10px 18px;
+    flex-wrap: wrap;
     justify-content: center;
   }
 
   .footer-links a {
+    white-space: nowrap;
     font-size: 0.85rem;
     font-weight: 700;
   }

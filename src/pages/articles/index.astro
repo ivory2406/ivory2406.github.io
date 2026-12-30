@@ -1,0 +1,252 @@
+---
+import { readdirSync } from "node:fs";
+import BaseLayout from "../../layouts/BaseLayout.astro";
+import { articleCount, directory } from "../../data/catalog";
+
+// Catch missing, duplicate or outdated entries before publishing the directory.
+const paths = new Set<string>();
+for (const area of ["learn", "skills"]) {
+  for (const file of readdirSync(`src/pages/${area}`, { recursive: true, encoding: "utf8" })) {
+    const slug = file.toString().replaceAll("\\", "/").match(/^([^/]+)\/index\.(astro|md)$/)?.[1];
+    if (slug) paths.add(`/${area}/${slug}/`);
+  }
+}
+for (const topic of directory) {
+  for (const article of topic.articles) {
+    if (!paths.delete(article.href)) throw new Error(`文章重复或页面不存在 ${article.href}`);
+  }
+}
+if (paths.size) throw new Error(`文章未分类 ${[...paths].join("、")}`);
+---
+<BaseLayout
+  title="文章目录"
+  description="按主题浏览 AI Infra 文章与工程手册，查找模型推理、GPU 通信、分布式训练、调度、存储、语音和视频相关内容。"
+>
+  <section class="intro" id="directory">
+    <div class="shell mast">
+      <div>
+        <p class="eyebrow">Article index</p>
+        <h1>文章目录</h1>
+        <p class="stats">{directory.length} 个主题 · {articleCount} 篇文章</p>
+      </div>
+      <div class="finder" role="search" hidden>
+        <label for="query">搜索标题、摘要和标签</label>
+        <div class="field">
+          <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>
+          </svg>
+          <input type="search" id="query" autocomplete="off" placeholder="试试 KV Cache、调度、视频" />
+          <button type="button" hidden>清空</button>
+        </div>
+        <div class="summary" role="status"></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="shell catalog">
+    <nav aria-label="按主题跳转" class="shortcuts">
+      <p>主题索引</p>
+      <ol>
+        {directory.map((topic) => (
+          <li>
+            <a href={`#${topic.id}`}>
+              <span>{topic.title}</span>
+              <span class="count">{topic.articles.length}</span>
+            </a>
+          </li>
+        ))}
+      </ol>
+      <a class="top" href="#directory">回到顶部 ↑</a>
+    </nav>
+    <div class="contents">
+      {directory.map((topic) => (
+        <section id={topic.id} class="group" aria-labelledby={`title-${topic.id}`}>
+          <header>
+            <span class="number" aria-hidden="true">{topic.number}</span>
+            <div>
+              <h2 id={`title-${topic.id}`}>{topic.title}</h2>
+              <p>{topic.description}</p>
+            </div>
+            <a href="#directory" class="top">回到顶部 ↑</a>
+          </header>
+          <ul>
+            {topic.articles.map((article) => (
+              <li data-tags={article.tags.join(" ")}>
+                <a class="entry" href={article.href}>
+                  <span class="chapter">{article.chapter.split(" · ")[0]}</span>
+                  <div>
+                    <h3>{article.title}</h3>
+                    <p>{article.description}</p>
+                  </div>
+                  <span class="time">{article.readingTime}</span>
+                  <span class="arrow" aria-hidden="true">→</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      <div class="empty" hidden>
+        <h2>没有匹配的文章</h2>
+        <p>可以换一个关键词，或清空搜索查看全部主题。</p>
+        <button type="button">查看全部文章</button>
+      </div>
+    </div>
+  </div>
+</BaseLayout>
+
+<script>
+  const finder = document.querySelector<HTMLElement>(".finder")!;
+  const input = finder.querySelector("input")!;
+  const clear = finder.querySelector("button")!;
+  const summary = finder.querySelector<HTMLElement>(".summary")!;
+  const shortcuts = document.querySelector<HTMLElement>(".shortcuts")!;
+  const empty = document.querySelector<HTMLElement>(".empty")!;
+  const normalize = (value: string) => value.normalize("NFKC").toLowerCase().replace(/[\s-]/g, "");
+  const groups = Array.from(document.querySelectorAll<HTMLElement>(".group"), section => {
+    const link = shortcuts.querySelector<HTMLAnchorElement>(`a[href="#${section.id}"]`)!;
+    const topic = section.querySelector("h2")!.textContent;
+    const items = Array.from(section.querySelectorAll("li"), row => ({
+      row,
+      text: normalize([topic, row.querySelector("h3")!.textContent, row.querySelector("p")!.textContent, row.dataset.tags].join(" ")),
+    }));
+    return { section, link, items };
+  });
+
+  function filter() {
+    const terms = input.value.trim().split(/\s+/).map(normalize).filter(Boolean);
+    let count = 0;
+    for (const { section, link, items } of groups) {
+      let matches = 0;
+      for (const { row, text } of items) {
+        row.hidden = !terms.every(term => text.includes(term));
+        if (!row.hidden) matches++;
+      }
+      section.hidden = link.parentElement!.hidden = !matches;
+      link.querySelector(".count")!.textContent = String(matches);
+      count += matches;
+    }
+    empty.hidden = count > 0;
+    shortcuts.hidden = !count;
+    clear.hidden = !input.value;
+    summary.textContent = terms.length ? `找到 ${count} 篇文章` : "";
+  }
+
+  function markTopic() {
+    for (const { section, link } of groups) {
+      if (location.hash === "#" + section.id) link.setAttribute("aria-current", "location");
+      else link.removeAttribute("aria-current");
+    }
+  }
+
+  function reset() {
+    input.value = "";
+    filter();
+    input.focus();
+  }
+  clear.addEventListener("click", reset);
+  empty.querySelector("button")!.addEventListener("click", reset);
+  input.addEventListener("input", filter);
+  window.addEventListener("pageshow", filter);
+  window.addEventListener("hashchange", markTopic);
+  markTopic();
+  finder.hidden = false;
+  filter();
+</script>
+
+<style>
+  [hidden] { display: none !important }
+  .intro {
+    scroll-margin-top: 75px;
+    padding: 52px 0 48px;
+    border-bottom: 1px solid var(--line);
+    background: radial-gradient(circle at 75% 10%, rgba(15,118,110,.1), transparent 38%), var(--paper-strong);
+  }
+  .mast { display: grid; grid-template-columns: 1fr minmax(320px, 42%); gap: 32px; align-items: center }
+  h1, h2 { margin: 0; font-family: Georgia,"Songti SC","STSong",serif; font-weight: 500; line-height: 1.2 }
+  h1 { margin: 8px 0 10px; font-size: clamp(2.6rem, 5vw, 4.3rem); letter-spacing: -.04em }
+  p { margin: 0; color: var(--ink-soft) }
+  .stats { font-size: .98rem }
+  .finder { position: relative }
+  label, nav p { display: block; font-size: .82rem; font-weight: 700; color: var(--accent-dark); margin-bottom: 10px }
+  .field {
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 15px; border: 1px solid var(--line); border-radius: 12px; color: var(--accent);
+    background: var(--paper-strong);
+  }
+  .field:focus-within { outline: 2px solid var(--accent); outline-offset: 2px }
+  input {
+    min-width: 0; flex: 1; color: var(--ink); border: 0; background: none; outline: none;
+    font: inherit; padding: 13px 0; line-height: 1.6;
+  }
+  input::-webkit-search-cancel-button { display: none }
+  button { cursor: pointer; background: none; border: 0; padding: 10px 0; color: var(--accent-dark); font-size: .88rem; font-weight: 700 }
+  .summary { position: absolute; top: calc(100% + 6px); font-size: .8rem; color: var(--accent-dark) }
+  .catalog { display: grid; grid-template-columns: 236px minmax(0,1fr); gap: clamp(32px,6vw,84px); padding-top: 44px; align-items: start }
+  .shortcuts { position: sticky; top: 100px; max-height: calc(100vh - 116px); overflow-y: auto }
+  ul, ol { list-style: none; margin: 0; padding: 0 }
+  a { text-decoration: none }
+  .shortcuts ol { padding: 6px; border-radius: 14px; border: 1px solid var(--line); background: var(--paper-strong) }
+  .shortcuts li a {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: .92rem; padding: 9px 12px; border-radius: 9px; font-weight: 600;
+  }
+  .count { color: var(--accent-dark); font: italic 1.05rem Georgia,serif }
+  .shortcuts li a:hover, .shortcuts li a:focus-visible, .shortcuts li a[aria-current] { color: var(--accent-dark); background: var(--accent-soft) }
+  .top { display: inline-block; color: var(--accent-dark); font-size: .82rem; font-weight: 650; padding: 12px 0 }
+  .top:hover { text-decoration: underline }
+  header .top { display: none }
+  .group { scroll-margin-top: 105px }
+  .group:not([hidden]) ~ .group { margin-top: 54px }
+  header { display: flex; align-items: baseline; gap: 16px; margin: 0 0 19px }
+  .number { font: italic 1.6rem Georgia,serif; color: var(--warm) }
+  h2 { font-size: clamp(1.6rem, 3vw, 2.12rem) }
+  header p { margin-top: 6px; font-size: .9rem }
+  .group:target h2 { color: var(--accent-dark) }
+  ul { border: 1px solid var(--line); background: var(--paper-strong); border-radius: var(--radius-md) }
+  ul li:not([hidden]) ~ li { border-top: 1px solid var(--line) }
+  .entry {
+    display: grid; grid-template-columns: 3em 1fr auto 1.4em; align-items: baseline; gap: 14px;
+    padding: 19px 22px;
+  }
+  .entry:hover, .entry:focus-visible { background: rgba(15,118,110,.06); border-radius: 12px }
+  .chapter { color: var(--accent-dark); font-weight: 700; font-size: .86rem; font-variant-numeric: tabular-nums }
+  h3 { margin: 0; font-size: 1.06rem; line-height: 1.55; font-weight: 650; text-wrap: pretty }
+  .entry p { text-wrap: pretty; margin-top: 5px; font-size: .86rem; line-height: 1.65 }
+  .time { font-size: .78rem; color: var(--ink-soft) }
+  .arrow { justify-self: end; color: var(--accent-dark) }
+  .empty { padding: 30px; background: var(--paper-strong); border: 1px solid var(--line); border-radius: var(--radius-md) }
+  .empty p { margin: 10px 0 }
+  .shortcuts[hidden] + .contents { grid-column: 1 / -1 }
+  @media(max-width: 940px) {
+    .catalog { display: block; padding-top: 26px }
+    .shortcuts { position: static; max-height: none; margin-bottom: 36px; overflow: visible }
+    .shortcuts ol { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)) }
+    .shortcuts .top { display: none }
+    header .top { display: block; margin-left: auto; white-space: nowrap; padding: 0 }
+  }
+  @media(max-width: 680px) {
+    .intro { padding: 30px 0 40px }
+    .mast { grid-template-columns: minmax(0,1fr); gap: 20px }
+    .shortcuts ol { grid-template-columns: repeat(2, minmax(0,1fr)); column-gap: 6px }
+    .shortcuts li a { padding: 10px 7px; font-size: .82rem }
+    header { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; margin-bottom: 14px }
+    header div { display: contents }
+    header p { grid-column: 1/-1; grid-row: 2; margin-top: 0; font-size: .85rem }
+    header .top { font-size: .72rem }
+    .number { font-size: 1.14rem }
+    h2 { font-size: 1.32rem }
+    .group { scroll-margin-top: 90px }
+    .group:not([hidden]) ~ .group { margin-top: 36px }
+    .entry { grid-template-columns: auto 1fr auto; padding: 15px 16px; gap: 6px 12px }
+    .entry div { grid-column: 1 / -1; grid-row: 2 }
+    h3 { font-size: 1rem }
+    .time, .chapter { font-size: .77rem }
+    input { font-size: 1rem }
+    .field { padding-inline: 10px; gap: 7px }
+  }
+  @media(max-width: 360px) {
+    .shortcuts li a { font-size: .76rem; gap: 2px; padding-inline: 5px }
+    h2 { font-size: 1.12rem }
+  }
+</style>

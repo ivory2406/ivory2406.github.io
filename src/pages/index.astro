@@ -1,5 +1,5 @@
 ---
-import LessonCard from "../components/LessonCard.astro";
+import { articleCount, directory } from "../data/catalog";
 import BaseLayout from "../layouts/BaseLayout.astro";
 ---
 
@@ -13,8 +13,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
           面向零基础读者的 AI Infra 学习笔记。从一张推理流程图出发，逐步理解模型、显存、延迟、分布式与服务架构。
         </p>
         <div class="hero-actions">
-          <a class="button" href="/learn/">从第一篇开始 <span aria-hidden="true">→</span></a>
-          <a class="button secondary" href="/about/">这套内容怎么学</a>
+          <a class="button" href="/articles/">浏览全部 {articleCount} 篇 <span aria-hidden="true">→</span></a>
+          <a class="button secondary" href="/learn/">按学习路径阅读</a>
         </div>
       </div>
 
@@ -47,287 +47,96 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     </div>
   </section>
 
-  <section class="lessons shell">
-    <div class="section-heading">
+  <section class="shell browse" aria-labelledby="topics">
+    <div class="heading">
       <div>
-        <p class="eyebrow">Start here</p>
-        <h2 class="section-title">从推理走到服务系统。</h2>
+        <p class="eyebrow">Article index</p>
+        <h2 id="topics" class="section-title">按主题阅读</h2>
       </div>
-      <p>
-        先看清图像如何从噪声中生成，再进入 LLM 服务系统：理解 PD 分离，
-        以及 UMBP 如何用 NVMe 保留 KV Cache、减少重复计算。
-      </p>
-    </div>
-
-    <div class="lesson-grid">
-      <LessonCard
-        href="/learn/diffusion/"
-        chapter="01 · MODEL INFERENCE"
-        title="Diffusion：一张图看懂文生图推理"
-        description="从 prompt 到图片，拆解 Tokenizer、CLIP、UNet、Scheduler 与 VAE 的完整数据流。"
-        tags={["Stable Diffusion", "UNet", "VAE", "Scheduler"]}
-      />
-      <LessonCard
-        href="/learn/pd-disaggregation/"
-        chapter="02 · LLM SERVING"
-        title="PD 分离：LLM 为什么要拆成两个阶段"
-        description="理解 Prefill、Decode、KV Cache、TTFT 与 TPOT，并走到生产调度、网络和成本取舍。"
-        tags={["LLM Serving", "KV Cache", "SLO", "RDMA"]}
-        accent="warm"
-      />
-      <LessonCard
-        href="/learn/umbp/"
-        chapter="02·B · KV CACHE"
-        title="UMBP：把 KV Cache 留在 NVMe，为什么能加速推理"
-        description="从长会话的重复 Prefill 出发，理解分层缓存、透明卸载、异步恢复与 NVMe 性能边界。"
-        tags={["KV Cache", "NVMe", "AMD MoRI", "vLLM"]}
-      />
-    </div>
-  </section>
-
-  <section class="topic-section shell" aria-labelledby="frontier-heading">
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">Research notes / 2026.12.30</p>
-        <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
-      </div>
-      <p>动手调整一段视频的采样率和动作时间，了解模型怎样写程序。再用动画和实验数据理解训练、推理与实时视频系统。</p>
-    </div>
-    <div class="topic-grid research-grid">
-      <div class="latest-research">
-        <LessonCard
-          href="/learn/coding-for-video/"
-          chapter="15 · CODING FOR VIDEO"
-          title="Coding for Video，用代码理解和生成视频"
-          description="用六秒的货车过闸动画实测四帧之差。结合 VideoPkg、Video-Coder 和 PROFIT，读懂视频取证、可控生成、预训练和后训练。"
-          tags={["视频理解", "可控生成", "后训练", "交互实验"]}
-          accent="warm"
-        />
-      </div>
-      <LessonCard
-        href="/learn/fsdp/"
-        chapter="05·B · TRAINING"
-        title="动画看懂 FSDP：四张 GPU 怎么分工？"
-        description="同一个四层模型，按层切、按矩阵切和按参数分片有什么区别？跟着一行权重，走完从收集到更新的九步动画。"
-        tags={["FSDP", "TP", "PP", "交互动画"]}
-        accent="warm"
-      />
-      <LessonCard
-        href="/learn/vllm-pd-mtp/"
-        chapter="02·D · SERVING LAB"
-        title="vLLM 的 PD 分离怎么配？从 MTP 到 DSpark"
-        description="拖动草稿深度，观察一次验证能输出几个 token。估算 P/D 副本数，再用双卡 NIXL 示例跑通请求。"
-        tags={["vLLM", "MTP", "DSpark", "容量规划"]}
-      />
-      <LessonCard
-        href="/learn/video-models-top10/"
-        chapter="VIDEO / 2026.12.12"
-        title="视频生成基模 Top 10"
-        description="比较 HappyWan、Wan 3.0 与 Seedance 的盲评名次和调用量。读懂 Elo 分差，查看新版本与厂商发布计划。"
-        tags={["文生视频", "图生视频", "Elo", "调用热度"]}
-      />
-      <LessonCard
-        href="/learn/avatar-acceleration/"
-        chapter="ENGINEERING / AVATAR"
-        title="LocAvatar 与 Vidu S3 NVFP4 的加速优化"
-        description="用四张图拆解分辨率链、低精度计算和双卡流水线，分清 warm FPS、首块延迟与性能预算，安排优化实验。"
-        tags={["MXFP8 / NVFP4", "数字人", "性能工程"]}
-        accent="warm"
-      />
-      <LessonCard
-        href="/learn/pd-cache-frontier/"
-        chapter="SERVING / CACHE"
-        title="PD 分离与 KV Cache 技术进展"
-        description="串起前缀复用、缓存路由、跨节点传输与分层存储，理解 vLLM、SGLang、Dynamo 和 Mooncake 的分工。"
-        tags={["PD 分离", "KV Cache", "NIXL"]}
-      />
-      <LessonCard
-        href="/learn/streaming-models-landscape/"
-        chapter="MODELS / REALTIME"
-        title="流式模型的开放生态与评测"
-        description="区分流式输入、语音输出与全双工，核对模型权重、许可和评测口径，找到适合实时交互的路线。"
-        tags={["语音", "多模态", "全双工"]}
-        accent="warm"
-      />
-      <LessonCard
-        href="/learn/video-models-landscape/"
-        chapter="MODELS / VIDEO"
-        title="视频生成模型与榜单快照"
-        description="梳理开放模型、音视频联合与流式生成，按赛道阅读榜单，把生成质量与部署约束放在一起。"
-        tags={["开放权重", "视频生成", "榜单"]}
-      />
-    </div>
-  </section>
-
-  <section class="topic-section shell" aria-labelledby="topic-heading">
-    <div class="section-heading">
-      <div>
-        <p class="eyebrow">Applied systems</p>
-        <h2 id="topic-heading" class="section-title">从一个问题，读懂一类系统。</h2>
-      </div>
-      <p>沿三条路线读七篇专题，从厘清需求到组织数据与算力，再到实时交互。</p>
+      <a href="/articles/">在 {articleCount} 篇文章中搜索 <span aria-hidden="true">→</span></a>
     </div>
     <div class="topic-grid">
-      <article class="topic-card">
-        <span class="topic-number">01 / DECISIONS</span>
-        <h3>Agent 工作方法</h3>
-        <p>先明确目标、约束与取舍。</p>
-        <a href="/skills/grilling/"><span><small>方法与实践</small>Grilling 需求澄清</span><span aria-hidden="true">↗</span></a>
-      </article>
-      <article class="topic-card topic-warm">
-        <span class="topic-number">02 / DATA & COMPUTE</span>
-        <h3>数据与算力调度</h3>
-        <p>让作业拿到卡，让数据及时到达。</p>
-        <a href="/learn/idle-gpu-workflows/"><span><small>任务编排与执行</small>Ray 与闲时 GPU 工作流</span><span aria-hidden="true">↗</span></a>
-        <a href="/learn/gpu-scheduling/"><span><small>GPU 作业排队与放置</small>Volcano 和 Kueue 怎么调度 GPU？</span><span aria-hidden="true">↗</span></a>
-        <a href="/learn/seaweedfs/"><span><small>共享数据底座</small>SeaweedFS 架构与作用</span><span aria-hidden="true">↗</span></a>
-        <a href="/learn/alluxio-vs-juicefs/"><span><small>权重分发与训练取数</small>Alluxio 和 JuiceFS 怎么选？</span><span aria-hidden="true">↗</span></a>
-      </article>
-      <article class="topic-card">
-        <span class="topic-number">03 / LIVE INTERACTION</span>
-        <h3>实时语音系统</h3>
-        <p>从轮次边界，走到同时听说。</p>
-        <a href="/learn/voice-interaction/"><span><small>原理与选型</small>VAD、流式与 Qwen Live</span><span aria-hidden="true">↗</span></a>
-        <a href="/learn/nuance-full-duplex/"><span><small>案例与边界</small>Nuance 全双工研究预览</span><span aria-hidden="true">↗</span></a>
-      </article>
-    </div>
-  </section>
-
-  <section class="skills-teaser shell">
-    <div class="teaser-card">
-      <div>
-        <p class="eyebrow">Skills</p>
-        <h2 class="section-title">需要动手的时候，去 Skills。</h2>
-        <p>
-          学习路径解释为什么，Skills 沉淀怎么做。从 Grilling 的需求澄清，到 Qwen3-VL 的
-          视觉投影层 LoRA，把方法、实践步骤和验收方式放在一起。
-        </p>
-        <a class="button" href="/skills/">打开 Skills <span aria-hidden="true">→</span></a>
-      </div>
-      <ul>
-        <li><strong>S05</strong><span>Grilling：需求澄清与设计决策</span></li>
-        <li><strong>S01</strong><span>Qwen3-VL 视觉投影层 LoRA</span></li>
-        <li><strong>S02</strong><span>全模块 LoRA 与学习率标定</span></li>
-        <li><strong>S03</strong><span>LoRA adapter 部署到 vLLM</span></li>
-        <li><strong>S04</strong><span>用 Nsight 定位训练瓶颈</span></li>
-      </ul>
-    </div>
-  </section>
-
-  <section class="roadmap">
-    <div class="shell roadmap-grid">
-      <div>
-        <p class="eyebrow">Roadmap</p>
-        <h2 class="section-title">从硬件走到并行。</h2>
-      </div>
-      <ol>
-        <li>
-          <span>03</span>
-          <div><strong>NVLink 与 PCIe</strong><small>GPU 之间的物理路径如何限制性能</small></div>
-        </li>
-        <li>
-          <span>04</span>
-          <div><strong>NCCL 与 Collective</strong><small>AllReduce、AllGather 与 All-to-All 怎么走</small></div>
-        </li>
-        <li>
-          <span>05</span>
-          <div><strong>TP / DP / EP</strong><small>模型到底拆什么，以及 vLLM 的 PCIe 瓶颈</small></div>
-        </li>
-        <li>
-          <span>06</span>
-          <div><strong>显存与 KV Cache</strong><small>为什么上下文越长越吃显存</small></div>
-        </li>
-      </ol>
+      {directory.map((topic) => (
+        <section class="topic" aria-labelledby={topic.id}>
+          <div class="label">
+            <span>{topic.number}</span>
+            <span>{topic.articles.length} 篇</span>
+          </div>
+          <h3 id={topic.id}>
+            <a href={topic.href}>{topic.title} <span aria-hidden="true">↗</span></a>
+          </h3>
+          <ul>
+            {topic.articles.map((article) => (
+              <li><a href={article.href}>{article.title}</a></li>
+            ))}
+          </ul>
+        </section>
+      ))}
     </div>
   </section>
 </BaseLayout>
 
 <style>
-  .topic-section {
-    padding-top: 96px;
+  .browse {
+    padding-top: 72px;
+    scroll-margin-top: 76px;
   }
 
-  .topic-grid {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
-  }
-
-  .research-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .latest-research {
-    grid-column: 1 / -1;
-    min-width: 0;
-  }
-
-  .topic-card {
-    padding: 28px;
-    border: 1px solid var(--line);
-    border-top: 3px solid var(--accent);
-    border-radius: var(--radius-md);
-    background: var(--paper-strong);
-  }
-
-  .topic-warm {
-    border-top-color: var(--warm);
-  }
-
-  .topic-number {
-    color: var(--accent-dark);
-    font-size: 0.66rem;
-    font-weight: 800;
-    letter-spacing: 0.1em;
-  }
-
-  .topic-card h3 {
-    margin: 22px 0 8px;
-    font-family: Georgia, "Songti SC", "STSong", serif;
-    font-size: 1.65rem;
-    font-weight: 500;
-  }
-
-  .topic-card > p {
-    min-height: 48px;
-    margin: 0 0 16px;
-    color: var(--ink-soft);
-    font-size: 0.85rem;
-  }
-
-  .topic-card a {
+  .heading, .label, h3 a {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 16px 0;
-    border-top: 1px solid var(--line);
-    color: var(--accent-dark);
-    font-size: 0.88rem;
-    font-weight: 700;
-    text-decoration: none;
   }
 
-  .topic-card a small {
+  .heading { flex-wrap: wrap; margin-bottom: 28px; align-items: end }
+  .heading a { color: var(--accent-dark); font-weight: 700; font-size: .9rem }
+  .heading h2 { margin: 8px 0 0 }
+
+  .topic-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 20px;
+  }
+
+  .topic {
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent);
+    border-radius: var(--radius-md);
+    padding: 22px 24px 12px;
+    background: var(--paper-strong);
+  }
+
+  .topic:nth-child(even) { border-top-color: var(--warm) }
+  .label { font-size: .78rem; color: var(--ink-soft) }
+  .label span:first-child { color: var(--accent-dark); font: italic 1.15rem Georgia,serif }
+  .topic:nth-child(even) .label span:first-child { color: var(--warm) }
+  .topic a { text-decoration: none }
+  .topic a:hover { color: var(--accent-dark); text-decoration: underline }
+  .topic h3 {
+    margin: 8px 0 16px;
+    font: 550 1.5rem/1.3 Georgia,"Songti SC","STSong",serif;
+  }
+  h3 a span { font-size: 1rem; color: var(--accent-dark) }
+  ul { list-style: none; margin: 0; padding: 0 }
+  li { border-top: 1px solid var(--line) }
+  li a {
     display: block;
-    margin-bottom: 4px;
-    color: var(--ink-faint);
-    font-size: 0.68rem;
-    font-weight: 500;
+    padding-block: 12px;
+    font-size: .92rem;
+    line-height: 1.55;
+    color: var(--ink-soft);
   }
 
-  .topic-card a:hover {
-    color: var(--warm);
+  @media (max-width: 1000px) {
+    .topic-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) }
   }
 
-  @media (max-width: 900px) {
-    .topic-grid {
-      grid-template-columns: 1fr;
-    }
-
-    .topic-card > p {
-      min-height: 0;
-    }
+  @media (max-width: 640px) {
+    .browse { padding-top: 44px }
+    .topic-grid { grid-template-columns: 1fr; gap: 16px }
+    .topic { padding: 18px 18px 8px }
+    .heading { margin-bottom: 20px }
   }
 
   .hero {
@@ -345,67 +154,6 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   .display em {
     color: var(--accent);
     font-style: italic;
-  }
-
-  .skills-teaser {
-    padding-top: 96px;
-  }
-
-  .teaser-card {
-    display: grid;
-    grid-template-columns: 1.25fr 0.75fr;
-    gap: 46px;
-    padding: 42px;
-    border: 1px solid var(--line);
-    border-radius: var(--radius-lg);
-    background: var(--paper-strong);
-  }
-
-  .teaser-card .section-title {
-    margin: 6px 0 14px;
-  }
-
-  .teaser-card > div > p {
-    max-width: 520px;
-    margin: 0 0 22px;
-    color: var(--ink-soft);
-  }
-
-  .teaser-card ul {
-    display: grid;
-    gap: 10px;
-    align-content: start;
-    margin: 0;
-    padding: 0;
-    list-style: none;
-  }
-
-  .teaser-card li {
-    display: grid;
-    grid-template-columns: 42px 1fr;
-    gap: 12px;
-    align-items: baseline;
-    padding-bottom: 10px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .teaser-card li strong {
-    color: var(--warm);
-    font-family: Georgia, serif;
-    font-size: 0.9rem;
-  }
-
-  .teaser-card li span {
-    color: var(--ink-soft);
-    font-size: 0.85rem;
-  }
-
-  @media (max-width: 820px) {
-    .teaser-card {
-      grid-template-columns: 1fr;
-      gap: 28px;
-      padding: 26px;
-    }
   }
 
   .hero-actions {
@@ -545,87 +293,8 @@ import BaseLayout from "../layouts/BaseLayout.astro";
     line-height: 1.5;
   }
 
-  .lessons {
-    padding-top: 110px;
-  }
-
-  .section-heading {
-    display: grid;
-    grid-template-columns: 1.2fr 0.8fr;
-    gap: 50px;
-    align-items: end;
-    margin-bottom: 34px;
-  }
-
-  .section-heading p:last-child {
-    max-width: 470px;
-    margin: 0 0 10px;
-    color: var(--ink-soft);
-    font-size: 0.92rem;
-  }
-
-  .lesson-grid {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 18px;
-  }
-
-  .roadmap {
-    margin-top: 110px;
-    padding: 85px 0;
-    color: var(--paper-strong);
-    background: var(--ink);
-  }
-
-  .roadmap .eyebrow {
-    color: #8ed1c9;
-  }
-
-  .roadmap .eyebrow::before {
-    background: #8ed1c9;
-  }
-
-  .roadmap-grid {
-    display: grid;
-    grid-template-columns: 0.85fr 1.15fr;
-    gap: 80px;
-  }
-
-  .roadmap ol {
-    margin: 0;
-    padding: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.2);
-    list-style: none;
-  }
-
-  .roadmap li {
-    display: grid;
-    grid-template-columns: 54px 1fr;
-    gap: 16px;
-    padding: 18px 0;
-    border-bottom: 1px solid rgba(255, 255, 255, 0.2);
-  }
-
-  .roadmap li > span {
-    color: #8ed1c9;
-    font-family: Georgia, serif;
-    font-style: italic;
-  }
-
-  .roadmap li div {
-    display: flex;
-    flex-direction: column;
-  }
-
-  .roadmap small {
-    margin-top: 3px;
-    color: rgba(255, 255, 255, 0.55);
-  }
-
   @media (max-width: 900px) {
-    .hero-grid,
-    .section-heading,
-    .roadmap-grid {
+    .hero-grid {
       grid-template-columns: 1fr;
     }
 
@@ -648,13 +317,12 @@ import BaseLayout from "../layouts/BaseLayout.astro";
       padding-top: 58px;
     }
 
-    .lesson-grid,
     .principle-grid {
       grid-template-columns: 1fr;
     }
 
-    .lessons {
-      padding-top: 76px;
-    }
+    .hero-map { display: none }
+    .hero { padding-bottom: 44px }
+    .hero-actions { margin-top: 24px }
   }
 </style>
