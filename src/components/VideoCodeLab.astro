@@ -1,0 +1,300 @@
+<figure class="video-lab" aria-label="货车过闸的生成与观测实验">
+  <div class="controls">
+    <div role="group" aria-label="生成参数，闸门开始下降的帧号">
+      <strong>生成 · 落闸帧</strong>
+      <button type="button" data-close="80" aria-pressed="true">80</button>
+      <button type="button" data-close="96" aria-pressed="false">96</button>
+    </div>
+    <div role="group" aria-label="理解参数，每秒采样数">
+      <strong>理解 · 采样率</strong>
+      <button type="button" data-fps="2" aria-pressed="true">2 fps</button>
+      <button type="button" data-fps="24" aria-pressed="false">24 fps</button>
+    </div>
+  </div>
+  <canvas width="768" height="272" role="img" aria-label="橙色货车向右穿过卷帘门，竖虚线为出口。观察车尾和门帘底边。"></canvas>
+  <div class="transport">
+    <button type="button" class="play">播放</button>
+    <input type="range" min="0" max="143" value="80" aria-label="逐帧查看原片" />
+    <span class="time">080 帧 · 3.33 s</span>
+  </div>
+  <div class="report">
+    <div class="scale"><span>首个可见帧</span><div><span>72</span><span>84</span><span>96</span><span>108</span></div></div>
+    <button type="button" class="event exit" title="定位到首次看到车尾越线的一帧">
+      <span>车尾越线</span><span class="track"><i></i></span><span class="read"></span>
+    </button>
+    <button type="button" class="event gate" title="定位到首次看到闸门下降的一帧">
+      <span>开始落闸</span><span class="track"><i></i></span><span class="read"></span>
+    </button>
+    <div class="verdict" role="status"></div>
+  </div>
+  <noscript>需要开启 JavaScript 才能操作动画。下文给出了三组实验结果。</noscript>
+  <figcaption>原片 24 fps，共 144 帧。采样率只改变测量。拖动进度条查看原片，点击下方任一观测结果跳转到对应帧。圆点标出首次检出的位置。</figcaption>
+</figure>
+
+<script>
+  const lab = document.querySelector<HTMLElement>(".video-lab")!;
+  const canvas = lab.querySelector("canvas")!;
+  const view = canvas.getContext("2d")!;
+  const { width, height } = canvas;
+  const surface = () => Object.assign(document.createElement("canvas"), { width, height });
+  const backdrop = surface();
+  const bg = backdrop.getContext("2d")!;
+  const source = surface();
+  const ctx = source.getContext("2d", { willReadFrequently: true })!;
+  const ink = "#183f40", teal = "#117770", orange = "#ed7137", paper = "#fff8e5";
+  const fps = 24;
+  const exitX = 384;
+  let closeFrame = 80;
+  let sampleRate = 2;
+  let frame = 80;
+
+  function box(c: CanvasRenderingContext2D, color: string, x: number, y: number, w: number, h: number) {
+    c.fillStyle = color;
+    c.fillRect(x, y, w, h);
+  }
+  function disc(c: CanvasRenderingContext2D, color: string, x: number, y: number, r: number) {
+    c.fillStyle = color;
+    c.beginPath();
+    c.arc(x, y, r, 0, Math.PI * 2);
+    c.fill();
+  }
+  function polygon(c: CanvasRenderingContext2D, color: string, ...xy: number[]) {
+    c.fillStyle = color;
+    c.beginPath();
+    for (let i = 0; i < xy.length; i += 2) c.lineTo(xy[i], xy[i + 1]);
+    c.closePath();
+    c.fill();
+  }
+
+  // A fixed camera looking across the loading bay.
+  box(bg, "#d6e8e2", 0, 0, width, height);
+  disc(bg, "#fff3cb", 614, 65, 39);
+  for (const [x, y] of [[48, 36], [505, 68], [670, 22]]) {
+    box(bg, "#f4f6ed", x, y, 74, 4);
+    box(bg, "#f4f6ed", x + 32, y - 5, 58, 5);
+  }
+  for (let i = 0; i < 6; i++) {
+    const x = 120 * i + 135;
+    polygon(bg, "#abcac3", x, 209, x, 128, x + 120, 88, x + 120, 209);
+    box(bg, "#90b9b4", x + 8, 134, 104, 22);
+    for (let j = 0; j < 5; j++) box(bg, "#abcac3", x + 16 + 20 * j, 134, 3, 22);
+  }
+  box(bg, "#63948c", 0, 188, width, 28);
+  box(bg, "#497b76", 0, 187, width, 4);
+  box(bg, "#79a79f", 0, 196, width, 2);
+  box(bg, "#90b3aa", 0, 67, 310, 146);
+  for (let i = 0; i < 310; i += 16) box(bg, "#7fa59e", i, 67, 2, 146);
+  box(bg, ink, 0, 58, 315, 13);
+  for (let i = 0; i < 3; i++) {
+    box(bg, "#3b6968", 12 + 99 * i, 88, 85, 118);
+    box(bg, "#638e87", 17 + 99 * i, 93, 75, 108);
+    box(bg, "#b2d0c7", 22 + 99 * i, 99, 65, 18);
+    for (let j = 0; j < 4; j++) box(bg, "#497a76", 17 + 99 * i, 124 + j * 17, 75, 2);
+  }
+  box(bg, "#698780", 0, 209, width, 63);
+  box(bg, "#52706d", 0, 209, width, 5);
+  for (let i = -3; i <= 3; i++) polygon(bg, "#86a097", 384 + i * 95, 214, 387 + i * 95, 214, 387 + i * 149, height, 381 + i * 149, height);
+  for (let x = 16; x < width; x += 92) box(bg, "#e8e8ce", x, 249, 58, 4);
+  for (let x = 0; x < 3; x++) {
+    const left = 484 + x * 85;
+    polygon(bg, "#e4ecd8", left, 167, left + 24, 177, left, 187, left + 12, 187, left + 36, 177, left + 12, 167);
+  }
+  box(bg, "#265855", 302, 44, 34, 182);
+  box(bg, "#356e68", 307, 44, 12, 182);
+  box(bg, ink, 289, 28, 111, 54);
+  box(bg, "#2c6460", 294, 33, 101, 44);
+  bg.font = "bold 25px monospace";
+  bg.fillStyle = paper;
+  bg.fillText("B 04", 302, 63);
+  for (let i = 0; i < 5; i++) polygon(bg, "#edbd69", 302, 132 + i * 18, 329, 120 + i * 18, 329, 129 + i * 18, 302, 141 + i * 18);
+
+  function render(n: number) {
+    ctx.drawImage(backdrop, 0, 0);
+    const rows = Math.min(18, Math.max(0, n - closeFrame + 1));
+    disc(ctx, rows ? "#ffab65" : "#8dedb9", 379, 55, 6);
+    for (let j = 0; j < rows; j++) {
+      box(ctx, "#32655f", 336, 82 + 8 * j, 48, 8);
+      box(ctx, "#55837d", 336, 82 + 8 * j, 48, 2);
+    }
+    if (rows) box(ctx, ink, 336, 78 + 8 * rows, 48, 4);
+
+    ctx.save();
+    ctx.translate(48 + 4 * n, 0);
+    box(ctx, "#355958", 0, 223, 146, 6);
+    box(ctx, ink, 4, 189, 139, 20);
+    box(ctx, orange, 0, 126, 101, 72);
+    box(ctx, "#ffad65", 0, 126, 101, 5);
+    box(ctx, "#c0522a", 5, 131, 4, 67);
+    box(ctx, "#c0522a", 92, 131, 4, 67);
+    box(ctx, "#ffe4b1", 12, 187, 76, 3);
+    polygon(ctx, paper, 24, 152, 58, 152, 58, 143, 79, 160, 58, 177, 58, 168, 24, 168, 32, 160);
+    polygon(ctx, teal, 105, 146, 132, 146, 148, 176, 148, 203, 105, 203);
+    polygon(ctx, "#a5dfd6", 110, 151, 129, 151, 141, 175, 110, 175);
+    box(ctx, ink, 110, 180, 9, 3);
+    box(ctx, "#ffe498", 142, 186, 6, 9);
+    box(ctx, paper, 135, 201, 16, 7);
+    for (const x of [24, 119]) {
+      disc(ctx, "#102f32", x, 211, 16);
+      disc(ctx, "#eae2ca", x, 211, 9);
+      disc(ctx, "#3f6562", x, 211, 5);
+      disc(ctx, ink, x + 7 * Math.cos(n / 4), 211 + 7 * Math.sin(n / 4), 1.7);
+    }
+    ctx.restore();
+  }
+
+  // Detect events using the image alone. The dashed guide is added only to the display.
+  function observe(c: CanvasRenderingContext2D) {
+    const pixels = c.getImageData(0, 180, width, 1).data;
+    let tail = -1;
+    for (let i = 0; i < pixels.length; i += 4) {
+      if (pixels[i] > 220 && pixels[i + 1] < 145 && pixels[i + 2] < 90) {
+        tail = i / 4;
+        break;
+      }
+    }
+    const shutter = c.getImageData(355, 87, 1, 1).data;
+    return { exit: tail >= exitX, gate: shutter[0] < 100 };
+  }
+
+  const slider = lab.querySelector("input")!;
+  const play = lab.querySelector<HTMLButtonElement>(".play")!;
+  const time = lab.querySelector<HTMLElement>(".time")!;
+  const verdict = lab.querySelector<HTMLElement>(".verdict")!;
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let animation = 0;
+  let touched = false;
+
+  function show(n: number) {
+    frame = n;
+    render(n);
+    view.drawImage(source, 0, 0);
+    for (let y = 83; y < 257; y += 14) {
+      box(view, ink, exitX - 2, y, 4, 9);
+      box(view, "#fffad5", exitX - 1, y, 2, 9);
+    }
+    polygon(view, ink, 375, 246, 393, 246, 384, 235);
+    slider.value = String(n);
+    time.textContent = String(n).padStart(3, "0") + " 帧 · " + (n / fps).toFixed(2) + " s";
+    if (!animation) play.textContent = n === 143 ? "重播" : "播放";
+  }
+
+  function pause() {
+    cancelAnimationFrame(animation);
+    animation = 0;
+    play.textContent = frame === 143 ? "重播" : "播放";
+  }
+
+  function start() {
+    if (frame === 143) show(0);
+    const startTime = performance.now() - frame * 1000 / fps;
+    const tick = (now: number) => {
+      const next = Math.min(143, Math.max(frame, Math.floor((now - startTime) * fps / 1000)));
+      if (next !== frame) show(next);
+      if (next === 143) pause();
+      else animation = requestAnimationFrame(tick);
+    };
+    play.textContent = "暂停";
+    animation = requestAnimationFrame(tick);
+  }
+
+  function measure() {
+    const stride = fps / sampleRate;
+    let exit = -1, gate = -1;
+    for (let i = 0; i < 144; i += stride) {
+      render(i);
+      const seen = observe(ctx);
+      if (exit < 0 && seen.exit) exit = i;
+      if (gate < 0 && seen.gate) gate = i;
+      if (exit >= 0 && gate >= 0) break;
+    }
+    function mark(name: string, n: number) {
+      const row = lab.querySelector<HTMLButtonElement>("." + name)!;
+      row.querySelector(".read")!.textContent = n < 0 ? "未检出" : n + " 帧 · " + (n / fps).toFixed(2) + " s";
+      row.disabled = n < 0;
+      row.querySelector("i")!.style.left = (n - 72) / 36 * 100 + "%";
+      row.onclick = () => { touched = true; pause(); show(n); };
+    }
+    mark("exit", exit);
+    mark("gate", gate);
+    const delta = gate - exit;
+    verdict.dataset.state = delta > 0 ? "late" : delta < 0 ? "early" : "unknown";
+    if (exit < 0 || gate < 0) verdict.textContent = "缺少观测，无法判断先后。";
+    else if (!delta) verdict.textContent = "第 " + exit + " 帧才同时看到两件事，先后未知。试试逐帧采样。";
+    else if (stride > 1) verdict.textContent = "先见车尾越线，下个采样点才看到落闸。精确间隔还需逐帧检查。";
+    else verdict.textContent = delta > 0 ? "车尾越线后 " + delta + " 帧（" + (delta / fps).toFixed(2) + " 秒），闸门才开始下降。" :
+      "闸门提前 " + (-delta) + " 帧下降，约早了 " + Math.round(-delta * 1000 / fps) + " 毫秒。";
+  }
+
+  lab.querySelectorAll<HTMLButtonElement>(".controls button").forEach(button => {
+    button.onclick = () => {
+      touched = true;
+      pause();
+      button.parentElement!.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", String(b === button)));
+      if (button.dataset.close) closeFrame = Number(button.dataset.close);
+      if (button.dataset.fps) sampleRate = Number(button.dataset.fps);
+      measure();
+      show(button.dataset.close ? closeFrame : frame);
+    };
+  });
+  play.onclick = () => { touched = true; if (animation) pause(); else start(); };
+  slider.oninput = () => { touched = true; pause(); show(Number(slider.value)); };
+  measure();
+  show(frame);
+  const observer = new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) pause();
+    else if (entry.intersectionRatio >= .6 && !touched && !reduced.matches) {
+      touched = true;
+      show(0);
+      start();
+    }
+  }, { threshold: [0, .6] });
+  observer.observe(canvas);
+  reduced.addEventListener("change", () => { if (reduced.matches) pause(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden) pause(); });
+</script>
+
+<style>
+  .video-lab {
+    margin: 1.6rem 0; border: 1px solid var(--line); border-radius: var(--radius-md);
+    overflow: hidden; background: var(--paper-strong); font-size: .89rem;
+    line-height: 1.5; font-variant-numeric: tabular-nums;
+  }
+  .controls, .controls div, .transport { display: flex; align-items: center; gap: .6rem }
+  .controls { justify-content: space-between; padding: 14px 20px; flex-wrap: wrap }
+  button {
+    border: none; background: var(--paper-muted); color: var(--ink); cursor: pointer;
+    min-width: 56px; min-height: 36px; padding: 5px 10px; font-weight: 650; border-radius: 8px;
+  }
+  button[aria-pressed="true"] { background: var(--accent-dark); color: white }
+  button:focus-visible, button:hover { outline: 2px solid var(--warm); outline-offset: 1px }
+  canvas { display: block; width: 100%; height: auto }
+  .transport { background: #183f40; color: white; gap: 15px; padding: 10px 20px }
+  .transport button { color: white; background: #34615e; border: 1px solid #78a49d }
+  input { flex: 1; height: 34px; min-width: 0; margin: 0; accent-color: #fed09c; cursor: pointer }
+  .report { padding: 18px 20px 10px }
+  .scale, .event { width: 100%; display: grid; grid-template-columns: 6em 1fr 8em; align-items: center; gap: 12px; text-align: left }
+  .scale { color: var(--ink-soft) }
+  .scale span { font-size: .8rem }
+  .scale div { display: flex; justify-content: space-between; margin-inline: -7px }
+  .event { color: var(--accent-dark); background: transparent; padding: 0 }
+  .gate { color: #a0441d }
+  .track { height: 4px; border-radius: 2px; position: relative; background: var(--paper-muted) }
+  i { position: absolute; top: 50%; transform: translate(-50%, -50%); height: 14px; width: 14px; border-radius: 50%; background: currentColor }
+  .event:disabled i { display: none }
+  .read { text-align: right }
+  .verdict { padding: 11px 14px; margin-top: 8px; background: var(--paper-muted); border-radius: 8px; font-weight: 600 }
+  [data-state="early"] { color: #87380f; background: var(--warm-soft) }
+  [data-state="late"] { color: #0a524c; background: var(--accent-soft) }
+  figcaption { padding: 0 20px 16px; font-size: .81rem; color: var(--ink-soft) }
+  @media (max-width: 655px) {
+    .video-lab { font-size: .82rem }
+    .controls { display: grid; grid-template-columns: 1fr; padding: 12px; gap: 8px }
+    .controls div { display: grid; grid-template-columns: 1fr 5em 5em; gap: 6px }
+    .report, .transport { padding: 10px 12px; gap: 8px }
+    .scale, .event { grid-template-columns: 5em 1fr 7.3em; gap: 10px }
+    .scale span { font-size: .74rem }
+    .verdict { padding: 9px }
+    .transport button { min-width: 46px; padding: 6px }
+    figcaption { padding: 0 12px 12px }
+  }
+</style>

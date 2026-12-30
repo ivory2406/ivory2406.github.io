@@ -1,0 +1,289 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import VideoCodeLab from "../../../components/VideoCodeLab.astro";
+import { Code } from "astro:components";
+
+const toc = [
+  ["experiment", "相差四帧，能看出来吗？"],
+  ["pretraining", "预训练给了模型哪些能力？"],
+  ["read", "视频理解，按问题写程序"],
+  ["read-training", "怎样训练模型去找证据？"],
+  ["generate", "视频生成，代码怎样变成画面？"],
+  ["write-training", "后训练究竟在更新谁？"],
+  ["verify", "程序写对了，成片呢？"],
+  ["applications", "剪辑、教学与视频数据生产"],
+  ["infra", "速度和成本该怎么算？"],
+].map(([slug, text]) => ({ slug, text, depth: 2 }));
+
+const refine = `def first_visible(seen, last=143, step=12):
+    """seen(i) 检查原片第 i 帧。事件一旦出现就持续可见。"""
+    lo = -1
+    # 先检查 0、12、24……，末尾不足一步时补查最后一帧
+    for hi in [*range(0, last, step), last]:
+        if seen(hi):
+            # (lo, hi] 里有从不可见到可见的跳变
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if seen(mid):
+                    hi = mid
+                else:
+                    lo = mid
+            return hi
+        lo = hi
+    return None  # 缺少证据`;
+
+const scene = `from math import ceil
+
+def plan(dx, fps=24, count=144):
+    """匀速向右行驶。每帧返回车尾横坐标和门帘下降高度。"""
+    if dx <= 0:
+        raise ValueError("车没有向出口行驶")
+    clear = ceil((384 - 48) / dx)
+    close = clear + ceil(0.5 * fps)
+    if close >= count:
+        raise ValueError("镜头太短，拍不到开始落闸")
+    return [(48 + i * dx, 8 * min(18, max(0, i - close + 1)))
+            for i in range(count)]
+
+frames = plan(4)
+print(frames[84], frames[96])  # (384, 0) (432, 8)`;
+
+const scores = [
+  ["固定工具调用", 47.3],
+  ["通用 Python 环境", 44.8],
+  ["Python + VideoPkg", 51.1],
+] as const;
+---
+<ArticleLayout
+  title="Coding for Video，用代码理解和生成视频"
+  description="货车还没过完闸，门就开始下降了吗？用一段六秒动画，拆解模型怎样写程序找证据、用三维草稿控制视频生成，以及预训练和后训练分别教会了它什么。"
+  chapter="15" difficulty="从入门到工程" readingTime="约 20 分钟" updated="2026-12-30"
+  tags={["视频理解", "视频生成", "预训练", "后训练", "Coding Agent"]} toc={toc}>
+  <p>一段仓库监控，可以派上两种用场。负责复盘的人想知道，车尾越过出口时，卷帘门动了没有？负责做培训片的人说，保留这辆车和这个机位，改成车尾完全离开半秒后再落闸。</p>
+  <p>两个人都需要知道<strong>哪一帧发生了什么</strong>。前者可以让模型写一段程序，从画面里测出两个时间。后者可以让模型写另一段程序，先指定两个时间，再把动作画出来。把成片交回第一段程序，还可以检查修改是否生效。</p>
+  <p>本文把这种用可执行程序处理视频的做法称为 <strong>Coding for Video</strong>。关心的是谁写程序、程序能看到什么、执行结果如何反馈给模型。H.264、H.265 等视频压缩编码属于另一个话题。</p>
+  <p class="note">论文查阅截至 2026 年 12 月 30 日。文中链接指向原论文或技术报告，部分仍为预印本。实验数字来自作者报告，本站未复训相关模型。下面的动画可以在浏览器里直接验证。</p>
+
+  <h2 id="experiment">{toc[0].text}</h2>
+  <p>先定一条可检查的规则。车尾到达竖虚线算完全通过，卷帘门下缘第一次向下移动算开始落闸。原片每秒 24 帧，从第 0 帧开始编号。先保留落闸帧 80，把采样率切到「24 fps」，再把落闸帧改成「96」。</p>
+  <VideoCodeLab />
+  <p><strong>第一次看，两件事都出现在第 84 帧。</strong>每秒取 2 帧，实际看到的相邻两张图是第 72 和 84 帧。上一张两件事都没发生，下一张都发生了。我们只能把它们分别定位到区间 <code>(72, 84]</code>，无法从这两张图判断先后。</p>
+  <p><strong>逐帧看，门早动了约 167 毫秒。</strong>门帘在第 80 帧出现，车尾在第 84 帧才抵达出口。相差 4 帧，也就是 4 ÷ 24 秒。只改生成参数 <code>closeFrame = 96</code>，再读一次画面，间隔就变成了正的 12 帧，恰好半秒。</p>
+  <p>生成端每帧把车尾右移 4 像素，初始位置为 48，出口在 384。由此可以独立算出通过帧 <code>(384 − 48) ÷ 4 = 84</code>。观测端不读取车的位置变量和落闸参数。它扫描画面第 180 行的橙色货箱左边缘，再检查门框下方一个像素是否变暗。虚线在测量之后叠加。</p>
+  <p class="note">这是固定颜色、固定机位的程序动画，没有调用视频模型。实拍画面会遇到阴影、遮挡和镜头移动，需要跟踪同一辆车、校准出口位置。遇到可变帧率素材，要读帧的显示时间戳（PTS），用帧号除以标称帧率可能算错时间。</p>
+
+  <h2 id="pretraining">{toc[1].text}</h2>
+  <p>如果从头搭这个系统，至少要解决三种学习问题。程序写到一半，下一行怎么接？看到几组画面，怎么把动作和时间对齐？给定文字和运动参考，怎么生成连贯的画面？下面选三份独立的技术报告拆开看，各自代表一类训练方法。</p>
+  <h3>代码模型学会补全程序</h3>
+  <p><a href="https://arxiv.org/abs/2409.12186">Qwen2.5-Coder 报告 §3.2</a>把预训练分成文件级和仓库级等阶段。文件级任务既有预测下一个 token（模型处理的一小段符号），也有中间填空（FIM）。给模型函数开头和后面的调用代码，让它补出中间缺的实现。仓库级训练把相关文件放到一起，训练序列长度从 8,192 扩到 32,768 个 token。</p>
+  <p>拿视频工具来说，模型可能在一个文件里读到抽帧函数的定义，在另一个文件里看见调用方怎样处理空结果。这能帮它写出接口匹配的代码。至于这次调用拿回的图里有没有车，还要等程序真正运行。</p>
+  <h3>视觉语言模型把画面和时间放在一起</h3>
+  <p><a href="https://arxiv.org/html/2511.21631v1">Qwen3-VL 报告 §2、§3</a>里，视觉编码器把图像变成特征，连接模块把这些特征转换为语言模型能读的输入。视觉与语言对齐阶段只训练连接模块，接着放开三部分参数一起训练，后续阶段逐步把序列长度扩展到 256K。</p>
+  <p>这里有个影响很大的细节。每个视频时间块的视觉 token 前面带上类似 <code>&lt;3.0 seconds&gt;</code> 的文字时间戳。训练数据里有带时间的分段描述，也有整段故事的描述。模型同时接触代码、看图写 SVG 等任务。这样，模型有机会学会把“第几秒”与画面内容联系起来。可抽帧时漏掉的那四帧，时间戳本身补不回来。</p>
+  <h3>视频生成模型学会从噪声还原运动</h3>
+  <p><a href="https://arxiv.org/html/2503.20314v1">Wan 技术报告 §4.2</a>给出了一条具体路径。14B 模型先用 256 px 的文生图任务学物体、布局和文字的关系，再加入 5 秒、16 fps 的低分辨率视频，逐步把视频分辨率从 192 px 提到 480 px 和 720 px。先练短而小的样本，同样的 GPU 时间能看到更多场景。</p>
+  <p>训练时，视频自编码器（VAE）先把画面压缩成一组数，也叫潜变量。流匹配（Flow Matching）在噪声与真实视频潜变量之间取一个中间状态，让模型预测沿这条路径应当怎样变化。这里的“速度”描述的是潜变量的变化，和货车每秒开几米是两回事。推理时反复更新潜变量，最后解码成视频。</p>
+  <p>Wan 在后训练阶段继续用筛选过的 480 px 和 720 px 视频训练。<strong>后训练泛指在已有模型上进一步训练。</strong>用示范做监督微调（SFT）、让模型尝试多次再按奖励做强化学习（RL），都是可选方法。</p>
+
+  <h3>程序还能直接制造预训练数据</h3>
+  <p>如果把货车换成随机移动的几何图形，每帧的坐标和类别都可以从程序中导出。<a href="https://arxiv.org/html/2411.17584v1">Svyezhentsev 等的分形视频实验，表 6</a>更进一步，直接用随时间变化的数学图案生成 40 万段有类别标签的视频。模型先区分这些图案，再微调去认真人动作。整个过程都不需要模型输出一行代码。</p>
+  <p>在 224 × 224 输入、TSM 配 ResNet-50 的实验里，UCF101 动作识别 Top-1 准确率从随机初始化的 76.9% 提升到分形预训练的 90.8%。使用真实 Kinetics 数据预训练的一组达到 95.3%。几组的数据量、轮数和微调配置有差别。这个结果支持合成运动能迁移到部分真实动作，不能据此算出多少段分形视频能换一段实拍。</p>
+
+  <h2 id="read">{toc[2].text}</h2>
+  <p>一小时监控每秒 24 帧，共有 86,400 帧。问“今天来过哪几辆车”和“这辆车离开前闸门动了没有”，需要的证据密度完全不同。让模型写代码的价值，在于能根据第一轮结果决定下一轮读什么。</p>
+  <p>早期的 <a href="https://arxiv.org/html/2303.08128v1">ViperGPT §4.4</a> 已经让语言模型生成 Python，逐帧调用视觉模块，筛出与问题相关的帧，再比较帧号。<a href="https://arxiv.org/html/2403.10517v1">VideoAgent 算法 1</a> 采用预先设计的循环，让模型判断现有描述够不够，缺什么就去检索补帧。到 <a href="https://arxiv.org/html/2612.06392v1">VideoPkg</a>，智能体能在保留变量的 Python 环境里连续运行短程序，看完一次输出再写下一段。</p>
+  <h3>把“再看仔细一点”写成一次局部搜索</h3>
+  <p>先用低帧率找到货车经过的几秒钟。对这个窗口，假设函数 <code>seen(i)</code> 能判断第 i 帧有没有看到目标状态。以下 Python 先粗采样，发现变化后只在那一小段里二分查找。车尾越线和门帘下降各查一次。</p>
+  <Code code={refine} lang="python" theme="github-dark" />
+  <p>查落闸时，区间从 <code>(72, 84]</code> 开始。看第 78 帧，门还没动。第 81 帧已经动了。再看第 79、80 帧，就能把边界定在 80。实际系统可以缓存两次查询读过的帧。这个优化有一个严格前提，事件一旦发生，在这个窗口内就一直可见。</p>
+  <p>如果闸门落下一点又马上升起，两次粗采样可能都看到门开着，二分查找根本不会启动。遇到闪光、短暂接触等事件，应保留高帧率候选片段，或先用连续帧差寻找变化。检测被遮挡时，输出“无法确认”和最后一张可用证据，比强行报一个帧号更可靠。</p>
+  <h3>模型该把哪部分交给代码？</h3>
+  <p>VideoPkg 图 5 有一道数舞台白灯的题。模型写 Python 按亮度筛像素，把相邻的亮点合并为连通区域，再按面积和位置筛出 27 个候选。回看局部图像后，排除 3 个不属于目标的区域，得到 24 盏。数连通区域交给程序，判断那团白光是不是需要统计的灯，留给视觉模型。</p>
+  <p>同样的分工可以用在监控复盘上。模型选出正确的车和门，程序计算相对位置与时差。每次输出都带上素材编号、时间戳、局部截图和执行脚本。复核人可以直接检查那四帧，定位究竟是目标认错了，还是时间算错了。</p>
+
+  <h2 id="read-training">{toc[3].text}</h2>
+  <p>一道题只有“闸门提前关闭”这个答案，学生模型很容易学会猜。更有用的训练样本会保留整个过程，包括第一次查了哪段、看到了什么、哪里出错、怎样换一种办法，以及最终答案是否被证据支持。</p>
+  <ol class="recipe">
+    <li><strong>先收集示范。</strong><a href="https://arxiv.org/html/2612.06392v1#S4">VideoPkg §4</a> 用较大的教师模型生成工具调用过程，筛查答案与证据是否一致。共保留 7,331 条样本，其中包括 500 条单图问答，帮助学生处理局部截图。</li>
+    <li><strong>监督微调时保留犯错的上下文。</strong>学生从 Qwen3-VL-2B-Instruct 开始，冻结视觉编码器和连接模块，更新语言模型。错误调用和报错仍放进输入，算损失时跳过错误调用本身。学生能看到“为什么要修”，训练目标集中在修正动作上。</li>
+    <li><strong>再让学生自己尝试。</strong>用 DAPO 做 200 步强化学习，每题采 8 条候选轨迹。对最终答对的轨迹，每次无效工具调用扣 0.02 分，最多扣 0.1 分。这样同样答对时，少做无效操作的路径会得到更高奖励。</li>
+  </ol>
+  <p>论文表 1 在带字幕的 LongVideoBench 上报告，初始视频预算都为 32K 个视觉 token。无工具底座准确率为 <strong>48.4%</strong>，加上执行环境、VideoPkg 和 SFT 后为 <strong>53.7%</strong>，再加 RL 达到 <strong>56.6%</strong>。第一段同时改变了工具和训练，不能把 5.3 个百分点都算给 SFT。后续工具返回的图像也不计入这 32K。</p>
+  <figure class="chart">
+    <figcaption>只给模型 Python，够用吗？<small>LongVideoBench 准确率 · 同一批 2,000 道训练题 · VideoPkg 表 2</small></figcaption>
+    {scores.map(([label, score]) => (
+      <div class="bar-row"><span>{label}</span><span class="rail"><i style={`width:${score}%`}></i></span><b>{score}%</b></div>
+    ))}
+  </figure>
+  <p>表 2 另做了一组小规模对照。三种方式都做 SFT 和 200 步 DAPO。只给通用 Python，2B 模型要自己处理解码和取帧，准确率低于使用固定工具。把常用操作封装成函数，同时允许自由编写循环和判断，结果最好。工程上可以先把<strong>按时间取片、按位置裁剪、返回原片时间戳</strong>这几个接口做扎实。</p>
+  <p>还有一种后训练直接教模型看懂运动。<a href="https://arxiv.org/html/2603.17693v1">SynRL 图 2、表 1</a> 用 Python 生成物体运动和换位，借助逐帧状态自动出题、判答案，再做 SFT 和组内相对策略优化（GRPO）。Qwen3-VL-4B 在时序推理评测 TOMATO 上从 32.1% 到 36.7%，在综合视频评测 VideoMME 上从 60.9% 到 62.0%。这里代码负责出题，视频模型学习回答问题。</p>
+
+  <h2 id="generate">{toc[4].text}</h2>
+  <p>现在把任务倒过来。导演希望车尾离开半秒后落闸，下一镜切到车外，车继续往前开。仅用一段文字很难明确“半秒从哪个动作开始算”“切镜头时车已经开到了哪里”。在程序里，可以让车和门共用一条时间轴，让两个机位读取同一辆车的状态。</p>
+  <p>如果把第 96 帧写死在脚本里，货车稍微开慢一点，闸门又会早关。更好的写法是让<strong>落闸时间依赖通过时间</strong>。车速从每帧 4 像素降到 3 像素，通过帧变成 112，落闸帧自动推到 124。</p>
+  <details>
+    <summary>展开 Python 示例，生成车和门共用的逐帧状态</summary>
+    <p>下面用整数帧表示时间，向上取整确保等待至少半秒。把每帧的两个数交给绘图函数，就能控制车尾位置和门帘高度。改成 <code>plan(2)</code> 时，车需要 168 帧才能抵达出口，脚本会提示延长镜头。</p>
+    <Code code={scene} lang="python" theme="github-dark" />
+    <p>可以用前面的查帧函数检查 <code>first_visible(lambda i: frames[i][1] &gt; 0)</code>。这里读的是程序状态，正式验收还要回看画面。</p>
+  </details>
+  <h3>第一条路，渲染结果直接交付</h3>
+  <p>上面的过闸实验就属于这一类。模型也可以为数学动画写 Manim Python 脚本，规定坐标轴、标记点、公式和每次变换的起止时间。渲染器把每个时刻的对象画出来。改动一个时长，后续按相对时间安排的动作就能随之移动。几何证明、算法演示和指标动画尤其适合这种做法。</p>
+  <p><a href="https://arxiv.org/html/2611.08294v1">ManimCode 表 2</a> 让 4B 模型生成脚本并在循环中修订。在 ManimBench 的 100 个请求上，相同循环下，基座、SFT、再给修订模型做 RL 的渲染成功率依次是 <strong>82%、92%、97%</strong>。只在成功渲染的视频上计算的质量分依次为 3.00、3.45、3.44（满分 5）。最后一步救回了更多渲染失败的样本，平均质量分几乎没动，进入评分的样本集合也变了。</p>
+  <h3>第二条路，程序先做预演，视频模型补外观</h3>
+  <p>想把仓库拍成雨夜实景，可以先用 Blender 或 Three.js 搭一辆方盒货车、一扇门和一台虚拟相机。把脚本渲染成没有精细材质的参考视频，通常叫<strong>白模</strong>。白模保留车走哪条路、门何时落下、相机怎样移动。另给一张外观参考图，描述湿地反光、橙色车漆和灯光。</p>
+  <p>微软研究院的 <a href="https://code-video-model.github.io/tech_report.pdf">Code Video Model 技术报告 §3、§4.1</a> 用 Three.js 做预演，冻结 MiniMax-H3 的参考视频生成模型。白模能约束运动，也可能让最终画面带上粗糙的方块外观。作者的默认做法是提前撤掉这一路参考。</p>
+  <figure class="chart denoise">
+    <figcaption>同一个镜头，20 次采样更新<small>每一格是一次模型更新潜变量的步骤。深色表示这一路条件参与本步。</small></figcaption>
+    {["文字提示", "外观参考图", "白模视频"].map((label, row) => (
+      <div class="step-row">
+        <span>{label}</span>
+        <span class="steps" aria-hidden="true">
+          {Array.from({length: 20}, (_, n) => <i class:list={{ on: row < 2 || n < 5 }}></i>)}
+        </span>
+        <b>{row < 2 ? "20 步" : "5 步"}</b>
+      </div>
+    ))}
+  </figure>
+  <p>第 1 到 5 步，模型同时接收文字、图和白模。第 6 到 20 步移除白模，保留文字和图。每一步都会更新整段视频的潜变量，因此即使落闸发生在第 4 秒，它也能受到前 5 步的影响。<strong>采样步数是模型做了几轮计算，帧号是画面在片中出现的时间。</strong></p>
+  <p>多镜头还要考虑切镜后的连续性。<a href="https://arxiv.org/html/2611.39699v1">CineCoder</a> 把场景和物体状态保存在同一个程序里，再按镜头设置机位。按这个思路拍过闸，第二镜可以从第一镜结束时的车位继续。把两个机位都渲染一遍，也有机会提前发现出口立柱正好挡住车尾。</p>
+  <h3>第三条路，把场景直接转成模型能读的特征</h3>
+  <p>白模路线有一段往返开销。脚本里的三维位置先被渲染成像素，随后又由视频 VAE 压回潜变量。<a href="https://arxiv.org/html/2612.45812v1">PROFIT §3</a> 在推理时跳过这两道参考视频处理。它从程序中提取物体投影、深度、速度、相机参数等信息，还会投影出地面网格。即使地面没有纹理，移动相机时网格的变化也能提示背景应当怎样移动。</p>
+  <p>一个约 8,050 万参数的三维编码器把这些量转成视频模型需要的参考潜变量。第一阶段用渲染好的白模经 VAE 编码后的结果做老师，让新编码器模仿。第二阶段加入真实视频的流匹配损失，同时限制输出偏离第一阶段结果的程度。误差信号经过冻结的扩散 Transformer（DiT）传回去，更新的是编码器。最终成片仍然要去噪和解码。</p>
+
+  <h2 id="write-training">{toc[5].text}</h2>
+  <p>让系统更准确地拍出货车过闸，可以训练写脚本的模型，也可以训练读草稿的模型。两种办法需要收集不同的失败样本。先看一条在写程序这端做后训练的路线。</p>
+  <h3>Video-Coder 怎样学会改 Blender 脚本？</h3>
+  <p><a href="https://arxiv.org/html/2611.09894v2">Video-Coder §3.1–3.3</a> 用 Qwen3.5-9B 写 Blender Python。训练数据保留教师如何写代码、执行、观察渲染结果，再修改。出错时，执行环境返回错误信息。运行成功后还检查空画面、静止和主体出框，并返回少量预览帧。提交前会在干净目录里从头再跑一次，防止脚本依赖上一轮留下的文件。</p>
+  <p>先用这些多轮示范做 SFT。随后进入 GRPO，每个请求采 8 条候选轨迹。可以把一条轨迹理解成“一次从接到任务到交稿的全部尝试”。训练会比较同一组里的相对得分，让表现高于组内平均的尝试更容易再次出现。全程保持下游 MiniMax-H3 权重不变。</p>
+  <blockquote>论文式（3）的奖励为 <code>R = 0.5 × 视频分 + exp(−s / T) × 执行分</code>。s 是当前训练步，T 是计划总步数。刚开始执行分的系数是 1，到最后约为 0.37。</blockquote>
+  <p>工具调用格式正确、脚本跑通且通过环境检查，执行分才是 1，否则为 0。视频分由多模态评审模型对照提示词和合成参考视频，检查对象、布局、运动和机位，范围为 0 到 1。早期连场景都跑不出来，执行反馈最直接。后期脚本大都能跑，组内差距更多来自成片是否拍对。</p>
+  <p>论文表 3 在 PhyGenBench 上给出同一条路线的物理常识评分。单用 MiniMax-H3 是 0.61，加 SFT 后的编程智能体是 0.63，加入 RL 但保持奖励权重不变是 0.65，完整方案为 0.67。这里用的是模型评审的 0 到 1 分数，无法由此推断 67% 的镜头满足物理定律。</p>
+  <p class="note">原文版本有一处数据规模冲突。Video-Coder v2 摘要和 §3.1 写的是 SFT 6k、RL 2k，§4.1 与结论写的是 SFT 10k、RL 4k。估算复训成本前需要向作者核实。</p>
+
+  <h3>白模已经正确，成片仍然不听指令怎么办？</h3>
+  <p>比如脚本和白模都显示第 96 帧落闸，生成模型却把闸门提前画了出来。这时可以检查参考帧率和提示词是否一致，也可以用成对的控制信号与目标视频训练生成端。</p>
+  <dl class="routes">
+    <div>
+      <dt><a href="https://arxiv.org/html/2612.07890v1">CodeV</a><small>微调视频生成模型</small></dt>
+      <dd>§3.3.2 中，CodeV-Renderer 微调 MiniMax-H3。文生视频和参考生成的数据各占一半。后者中，50% 用不同精细程度的三维草稿，30% 用运镜参考，20% 用多参考。因此草稿样本占整体约四分之一。目标是让同一个模型既能看懂方盒车，也能利用更精细的模型。</dd>
+    </div>
+    <div>
+      <dt><a href="https://arxiv.org/html/2612.13678v1">Program2Video</a><small>训练低秩适配器</small></dt>
+      <dd>从 After Effects 模板提取关键帧和运动信息，把物体、图层、轨迹、机位写入专用语言，再画成控制视频。保持 Wan2.2-Fun-A14B-Control 主干权重不变，给两个专家分别训练秩为 64 的 LoRA。可以把“标志先放大，文字晚半秒入场”写成可编辑的时间关系。</dd>
+    </div>
+    <div>
+      <dt><a href="https://arxiv.org/html/2611.38151v1">VideoRSI</a><small>筛出可再训练的程序</small></dt>
+      <dd>在程序层面验证空间和时间约束，从模型自己的尝试中筛选可用于下一轮监督微调的轨迹。对过闸任务，可以先算车尾和闸门的关系，剔除写反顺序的脚本，再花 GPU 时间生成写实视频。</dd>
+    </div>
+  </dl>
+  <p>读到“冻结视频模型”时，值得继续问两件事。梯度是否还要经过它？每条训练样本要运行它几次？PROFIT 第二阶段需要经过冻结模型反传。Video-Coder 需要为候选脚本生成视频来算分。两者都要为大模型安排算力。</p>
+
+  <h2 id="verify">{toc[6].text}</h2>
+  <p>有个很直接的实验。保持请求、首帧和相机路径不变，只把草稿里的一个事件故意改错。最终模型会听文字的，还是会把错误也拍进去？</p>
+  <p><a href="https://arxiv.org/html/2612.45348v1">CodeWorld-Bench §7.2、表 12 和表 62</a> 用 10 个参考程序、4 个生成器做了 40 对比较。其中就有闸门提前关闭的例子。自动评估器在原始组的 40 条成片中没有检出指定违规，改错组检出 <strong>31 条</strong>。人类多数票的结果分别是 <strong>1 条和 29 条</strong>。这测的是特定错误会不会从草稿传播到成片，不能当作日常生成的故障率。</p>
+  <p>回到过闸任务。把目标写成一条可测试的约束，要求 <code>落闸时间 − 车尾越线时间 ≥ 0.5 秒</code>。如果这段视频要拿来教操作员，我会留下三份记录。</p>
+  <ol class="recipe">
+    <li><strong>程序状态。</strong>读取场景坐标和时钟，确认通过帧是 84、落闸帧是 96。这里失败就回去修改脚本。</li>
+    <li><strong>镜头证据。</strong>渲染草稿，确认机位能看到车尾和闸门下缘。世界坐标完全正确，出口也可能被立柱挡住。此时应该改机位。</li>
+    <li><strong>成片证据。</strong>在最终交付的视频上重新定位两个事件，记录不确定区间。若画面被遮挡或只拿到每秒两帧的预览，标成待复核。再单独检查车身变形、纹理闪烁和跨镜头连续性。</li>
+  </ol>
+  <p>试把互动图设成「96」和「2 fps」。先看到车尾越线，半秒后看到门落下，<strong>能证明两件事的顺序，能证明间隔至少半秒吗？</strong>不能。真实落闸可能早在第 85 帧，只是到 96 帧才被采到。若只知道越线在第 73–84 帧、落闸在第 85–96 帧，最短间隔只有 1 帧。这个区别决定了一条自动质检规则能否放行。</p>
+
+  <h2 id="applications">{toc[7].text}</h2>
+  <h3>在几十段素材里找出能剪到一起的两个镜头</h3>
+  <p>仓库有内外两台相机。要求从内景切到外景，货车位置连续，关门声还得对上画面。先按各自的素材时间找同一辆车，利用两路都拍到的事件估计时钟偏移，再生成剪辑时间线。导出以后，要按成片时间重新抽帧、听音轨。剪掉片头后，原片的 3.50 秒不再是成片的 3.50 秒。</p>
+  <p><a href="https://arxiv.org/html/2611.20688v1">VIVID §4、表 1</a> 给编程智能体增加了素材检索、音视频检查、剪辑和输出验证能力，模型权重保持不变。AgenticVBench 有 100 个后期任务，涵盖镜头组装、修复、排序和重新剪辑。每题独立跑三次，Codex 搭配 GPT-5.6-sol 的平均任务评分从 38.4 ± 6.3 提升到 58.6 ± 3.8，token 用量增加 17.9%。这是多种任务的综合评分，不能解释为交付了多少条合格视频。</p>
+  <h3>把培训片改成可以反复出题的教学素材</h3>
+  <p>保留一份场景脚本，每次只改车速、门速、起始距离中的一个量。先让学员判断是否满足安全间隔，再叠加测量线、时间和算式。需要准确帧号的版本直接渲染。需要展示夜间反光和雨幕遮挡时，另做写实版本，再由人复核。若一条规则关乎人身安全，演示动画和模型判断都不能代替现场传感器和安全联锁。</p>
+  <h3>给视频理解模型造一批容易答错的样本</h3>
+  <p>固定车和背景，成对生成提前 4 帧、延后 4 帧的片段。让模型同时给出结论、事件时间和证据帧。再换成不同车身颜色、机位和光照，关掉会直接泄露答案的信号灯，检查它到底在跟踪车尾，还是记住了提示颜色。划分训练集和验证集时按场景模板分组，避免同一脚本换个随机种子就进入测试集。</p>
+  <p>如果问题每天变化，也可以先改推理流程。<a href="https://arxiv.org/html/2612.23244v1">VideoGeneralist §3</a> 让编程智能体自己选择素材、时间窗口和帧率，向固定的视觉语言模型发问，再把有效的查询策略和脚本保存下来。对于反复出现的多机位查证任务，可以先积累这类可复查脚本，等失败模式稳定后再决定是否微调。</p>
+
+  <h2 id="infra">{toc[8].text}</h2>
+  <h3>理解侧，少送帧不一定更快</h3>
+  <p>一次长视频问答的耗时包含定位素材、从关键帧开始解码、裁剪与传输、模型推理，以及等上一轮结果回来再决定下一轮的时间。即使最终只给模型看 5 张图，底层解码器也可能读了几十帧。频繁跳转时，可以按时间窗口合并读取，把解码结果留在工作节点上供下一轮复用。</p>
+  <p>VideoPkg §5.4 在 8 张 H20 上做并发评测，智能体连同工具执行每分钟完成 8.02 题，初始视觉预算为 224K 的单次推理基线每分钟完成 9.69 题。这里的单次推理基线使用了比前文 32K 更多的初始视觉 token。做选型时，把每题实际读取的视频秒数、累计输入 token、工具往返次数、正确率和等待时间一起记录。</p>
+  <h3>生成侧，准备条件快了 43 倍，整段快多少？</h3>
+  <p>回头看 PROFIT 表 3 的困难组实验。使用 MiniMax-H3 Turbo、单卡 BF16，108 段测试素材中有 54 段 5 秒、27 段 10 秒、27 段 15 秒。下面按论文附录 A.4 的统计方式，比较完整白模参考和直接编码两条路径。</p>
+  <figure class="chart cost">
+    <figcaption>每条视频的生成耗时<small>橙色为准备参考条件，青色为去噪和解码。两行共用同一时间尺度。</small></figcaption>
+    <div class="cost-row"><span>渲染白模</span><span class="stack"><i style="width:9.841%"></i></span><b>182.4 秒</b></div>
+    <div class="cost-row"><span>直接编码</span><span class="stack" style="width:90.405%"><i style="width:0.255%"></i></span><b>164.9 秒</b></div>
+    <small>准备参考条件平均用时从 17.95 秒缩短到 0.42 秒。总时间不含智能体写程序。</small>
+  </figure>
+  <p>准备阶段的加速比为 <code>17.95 ÷ 0.42 ≈ 42.7</code>。但它原来只占总时间的约 9.8%。其余约 164 秒几乎没变，所以整条生成路径加速约 <strong>1.11 倍</strong>，总耗时缩短约 9.6%。如果用户还要等脚本修改、服务排队和成片复核，体感提升会更小。</p>
+  <p>后训练还有另一笔开销。Video-Coder §4.1 报告，用 8 张 H100 训练写程序的策略模型，做 RL 时额外用 16 张 H100 为候选轨迹生成视频。若程序连相机都没建好，越早在廉价检查中拦下来，越能省去后面的生成与打分。</p>
+  <h3>第一版系统可以怎样搭？</h3>
+  <p>把原片和成片放进<a href="/learn/alluxio-vs-juicefs/">共享存储</a>，任务间只传素材 ID、时间区间和脚本版本。解码、程序执行、草稿渲染、模型推理分开计时和<a href="/learn/gpu-scheduling/">排队</a>。模型写的程序在隔离环境里运行，原片只读，按任务限制网络、运行时间、内存和输出大小。</p>
+  <p>先挑一小批有人工时间标注的片段，比较固定抽帧、按需查帧两种办法。理解侧看事件漏检率、先后判断准确率和时间误差。生成侧看脚本成功率、草稿合规率、成片合规率和每条合格成片的 GPU 秒数。重试、失败和评审都要计入成本。</p>
+  <p>最后再看那辆货车。理解程序应该能回答“你根据哪两帧说门早关了？”生成程序应该能回答“要让门晚半秒关，改哪里？”当这两件事都能检查时，一次失败就能指向具体的修改位置。</p>
+  <p>继续阅读　<a href="/learn/diffusion/">扩散模型如何去噪</a> · <a href="/learn/video-models-landscape/">视频模型与评测</a> · <a href="/learn/idle-gpu-workflows/">视频数据处理工作流</a></p>
+</ArticleLayout>
+
+<style>
+  :global(.article-hero h1) {
+    max-width: 940px;
+    font-size: clamp(2.35rem, 5.4vw, 4.55rem);
+    line-height: 1.14;
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  #experiment { margin-top: 2.4rem }
+  h2, h3 { text-wrap: balance }
+  p, li, dd { overflow-wrap: anywhere }
+  .note { font-size: .88rem; color: var(--ink-soft) }
+  .recipe { list-style: none; padding: 0; counter-reset: stage; margin: 1.6rem 0 }
+  .recipe li { position: relative; margin: 0; padding: 0 0 1.2rem 3.1rem; counter-increment: stage }
+  .recipe li:last-child { padding-bottom: 0 }
+  .recipe li::before {
+    content: counter(stage, decimal-leading-zero); position: absolute; top: 1px; left: 0;
+    width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: 50%;
+    color: var(--paper-strong); background: var(--accent-dark); font: 600 .88rem Georgia, serif;
+  }
+  .recipe li:not(:last-child)::after {
+    content: ""; position: absolute; top: 2.15rem; left: 1rem; bottom: 0; border-left: 1px dashed var(--accent);
+  }
+  details { padding: 14px 18px }
+  summary { cursor: pointer; color: var(--accent-dark); font-weight: 650 }
+  details > p:last-child { margin-bottom: 0 }
+  .chart, .routes, details {
+    margin: 1.6rem 0; border: 1px solid var(--line); background: var(--paper-strong);
+    border-radius: var(--radius-md); font-size: .95rem;
+  }
+  .routes div { display: grid; grid-template-columns: 9rem 1fr; gap: 14px; padding: 18px }
+  .routes div + div { border-top: 1px solid var(--line) }
+  dt { font-size: 1rem; font-weight: 700; color: var(--accent-dark) }
+  dd { margin: 0 }
+  small { font-size: .82rem; color: var(--ink-soft); display: block; font-weight: 450 }
+  .chart { padding: 20px 24px; line-height: 1.6; font-variant-numeric: tabular-nums }
+  figcaption { font-size: 1rem; font-weight: 700; margin-bottom: 1.2rem }
+  figcaption small { margin-top: .35em }
+  .bar-row, .step-row, .cost-row {
+    display: grid; grid-template-columns: 9.3em minmax(0, 1fr) 3.6em; align-items: center;
+    gap: 12px; margin-top: 12px; font-size: .9rem;
+  }
+  b { text-align: right; font-weight: 650 }
+  .rail, .stack, .steps i { background: var(--paper-muted); height: 18px; border-radius: 3px; overflow: hidden }
+  .rail i, .stack i { background: #71ab9e; height: 100%; display: block }
+  .bar-row:last-child i, .stack { background: var(--accent-dark) }
+  .step-row { grid-template-columns: 5.5em minmax(0, 1fr) 3.6em }
+  .steps { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 3px }
+  .steps i { height: 24px }
+  .steps i.on { background: var(--accent) }
+  .step-row:last-child .steps i.on, .stack i { background: var(--warm) }
+  .cost-row { grid-template-columns: 5.5em minmax(0, 1fr) 5em }
+  .cost > small { margin-top: 1rem }
+  @media (max-width: 620px) {
+    :global(.article-hero h1) { font-size: clamp(1.55rem, 8.6vw, 2.65rem) }
+    .recipe li { padding-left: 2.7rem }
+    .routes div { grid-template-columns: 1fr; gap: 5px; padding: 14px }
+    dt small { display: inline; margin-left: .8rem }
+    .chart { padding: 16px 12px }
+    .bar-row, .step-row, .cost-row { font-size: .8rem; gap: 6px }
+    .bar-row { grid-template-columns: 1fr auto; row-gap: 3px }
+    .rail { grid-row: 2; grid-column: 1 / -1; height: 12px }
+    .steps { gap: 2px }
+    .steps i { border-radius: 1px }
+  }
+</style>

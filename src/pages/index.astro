@@ -88,22 +88,30 @@ import BaseLayout from "../layouts/BaseLayout.astro";
   <section class="topic-section shell" aria-labelledby="frontier-heading">
     <div class="section-heading">
       <div>
-        <p class="eyebrow">Research notes / 2026.12.22</p>
+        <p class="eyebrow">Research notes / 2026.12.30</p>
         <h2 id="frontier-heading" class="section-title">追踪技术，也看清边界。</h2>
       </div>
-      <p>用动画看四张 GPU 如何分工，跟着一次请求理解 KV Cache 的流动，再对照实时模型、视频生成与数字人的性能数据。</p>
+      <p>动手调整一段视频的采样率和动作时间，了解模型怎样写程序。再用动画和实验数据理解训练、推理与实时视频系统。</p>
     </div>
     <div class="topic-grid research-grid">
       <div class="latest-research">
         <LessonCard
-          href="/learn/fsdp/"
-          chapter="05·B · TRAINING"
-          title="动画看懂 FSDP：四张 GPU 怎么分工？"
-          description="同一个四层模型，按层切、按矩阵切和按参数分片有什么区别？跟着一行权重，走完从收集到更新的九步动画。"
-          tags={["FSDP", "TP", "PP", "交互动画"]}
+          href="/learn/coding-for-video/"
+          chapter="15 · CODING FOR VIDEO"
+          title="Coding for Video，用代码理解和生成视频"
+          description="用六秒的货车过闸动画实测四帧之差。结合 VideoPkg、Video-Coder 和 PROFIT，读懂视频取证、可控生成、预训练和后训练。"
+          tags={["视频理解", "可控生成", "后训练", "交互实验"]}
           accent="warm"
         />
       </div>
+      <LessonCard
+        href="/learn/fsdp/"
+        chapter="05·B · TRAINING"
+        title="动画看懂 FSDP：四张 GPU 怎么分工？"
+        description="同一个四层模型，按层切、按矩阵切和按参数分片有什么区别？跟着一行权重，走完从收集到更新的九步动画。"
+        tags={["FSDP", "TP", "PP", "交互动画"]}
+        accent="warm"
+      />
       <LessonCard
         href="/learn/vllm-pd-mtp/"
         chapter="02·D · SERVING LAB"
