@@ -1,0 +1,200 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import DrawerLab from "../../../components/DrawerLab.astro";
+import { topics } from "../../../data/catalog";
+import { boards, docs, release, repo } from "./boards";
+
+const article = topics.video.articles.find(a => a.href === "/learn/open-world-models/")!;
+const toc = [
+  ["drawer", "一次拉抽屉的实验"],
+  ["map", "十个项目，四种输出"],
+  ["test", "怎么验证模型有用"],
+  ["motubrain", "Motubrain 2.0 进度"],
+  ["architecture", "从视频预测到真机动作"],
+  ["benchmarks", "五张榜的两种读法"],
+  ["takeaway", "怎样开始复现"],
+].map(([slug, text]) => ({ slug, text, depth: 2 }));
+const releases = "https://huggingface.co/GensPI/Motubrain2.0-";
+const blog = "https://www.motubrain.cn/zh/blog/motubrain-2/";
+const github = "https://github.com/";
+---
+
+<ArticleLayout {...article} toc={toc} updated="2026-12-30" difficulty="入门到进阶" eyebrow="技术调研 · 具身智能">
+  <p><strong>世界模型学的是环境怎样变化。</strong>机器人看见一个关着的抽屉。向外拉 10 厘米，会露出什么？如果夹爪滑了呢？能根据当前观察和不同动作推演后果，机器人就可以在真正动手前比较方案，在动手后核对结果。</p>
+  <p>本篇按模型能交付什么来选项目。关心生数科技最新进展，可以直接看<a href="#motubrain">开放清单</a>或<a href="#benchmarks">五项评测</a>。数据核对至 2026 年 12 月 30 日，文中分数均来自公开记录，未自行运行模型复测。</p>
+
+  <h2 id="drawer">{toc[0].text}</h2>
+  <p>想象抽屉里有个球，目标是把它取出来。把下方滑块从 0 拖到 20，留意球什么时候露出来，以及什么时候才有空间让夹爪进入。</p>
+  <DrawerLab />
+  <p>画面里出现球，只能回答“看见了吗”。要拿到它，还要知道夹爪有多宽、球离挡板多远、把手有没有抓牢。由此可以拆开三个常混用的概念。</p>
+  <ol>
+    <li><strong>世界模型</strong>根据观察和候选动作预测后果。输出可以是视频，也可以是描述物体位置等信息的一串数字，即潜在状态。</li>
+    <li><strong>策略模型</strong>根据观察和目标选择动作。常见的视觉语言动作模型（VLA）直接输出机械臂轨迹，不一定显式生成未来画面。</li>
+    <li><strong>世界动作模型（WAM）</strong>让视频预测和动作学习共享信息。训练时可以一起学未来画面与动作，部署时有的实现允许只输出动作。</li>
+  </ol>
+  <p>如果夹爪空滑，预测画面里的抽屉可能已经开了，真实抽屉还关着。<strong>闭环控制</strong>要求机器人执行一小段动作就重新观察，再决定继续拉、重新抓还是停止。</p>
+
+  <h2 id="map">{toc[1].text}</h2>
+  <p>业界把可探索视频、三维重建和动作预测都叫作世界模型。下表按主要输出归类，也收录能用于构建环境的空间模型。项目名链接到代码，权重许可单独标明。能下载推理权重，并不保证能从头重训或直接商用。</p>
+  <div class="matrix">
+    <table>
+      <thead><tr><th>项目与主要输出</th><th>适合验证什么</th><th>开放范围与限制</th></tr></thead>
+      <tbody>
+        <tr class="family"><th colspan="3">01　潜在状态 · 先在内部推演</th></tr>
+        <tr><td><a href={github+"danijar/dreamerv3"}>DreamerV3</a></td><td>从经验学习状态转移，在想象轨迹中训练策略。适合研究奖励与长期决策。</td><td>MIT 实现和训练配置。换环境需要交互经验与奖励设计。</td></tr>
+        <tr><td><a href={github+"facebookresearch/vjepa2"}>V-JEPA 2-AC</a></td><td>给出目标图像，在特征空间比较候选动作。适合抓取和放置规划。</td><td>ViT-g 动作条件权重与后训练配置。代码以 MIT 为主，部分 Apache-2.0。注意选 AC 版本。</td></tr>
+        <tr class="family"><th colspan="3">02　可控视频 · 看执行后会发生什么</th></tr>
+        <tr><td><a href={github+"Robbyant/lingbot-world"}>LingBot-World</a></td><td>用相机轨迹或操作指令探索场景。适合测转向响应、长镜头和回看一致性。</td><td>Base 与 Fast 权重及推理脚本，仓库 Apache-2.0。按控制输入选择 Cam 或 Act。</td></tr>
+        <tr><td><a href={github+"Tencent-Hunyuan/Hy-Nomas/blob/main/README_CN.md"}>Hy-Nomas</a></td><td>分段生成，支持多轮文本和相机控制。适合交互原型与风格微调。</td><td><a href="https://huggingface.co/tencent/Hy-Nomas">Apache-2.0 权重</a>、LoRA 训练与低显存推理配置。滑动窗口限制历史长度。</td></tr>
+        <tr><td><a href={github+"NVIDIA/cosmos"}>Cosmos 3 Nano</a></td><td>用物理 AI 基础模型做场景合成，按任务选动作条件后训练样例。</td><td><a href="https://huggingface.co/nvidia/Cosmos3-Nano">16B 基座 · OpenMDW 1.1</a>。先核对样例所用权重和输入格式。</td></tr>
+        <tr><td><a href={github+"SenseTime-FVG/OpenDWM"}>OpenDWM</a></td><td>模拟驾驶中的多摄像头场景，对照相邻视角和连续时刻的物体位置。</td><td>MIT 工具库，含训练、推理、评估和多组权重。数据集和底模各有条款。</td></tr>
+        <tr class="family"><th colspan="3">03　三维空间 · 让场景可以反复查看</th></tr>
+        <tr><td><a href={github+"Tencent-Hunyuan/HY-World-2.0"}>HY-World 2.0</a></td><td>从图像、视频等生成或重建网格、三维高斯。适合建场景、换视角。</td><td>公开部分模块权重与推理代码，采用<a href={github+"Tencent-Hunyuan/HY-World-2.0/blob/main/License.txt"}>腾讯社区许可</a>。碰撞与摩擦需另行建模。</td></tr>
+        <tr class="family"><th colspan="3">04　动作序列 · 让机器人动手</th></tr>
+        <tr><td><a href={github+"Robbyant/lingbot-va"}>LingBot-VA</a></td><td>交错预测视频与动作，用异步执行和 KV Cache 减少等候。适合研究连续控制。</td><td>仓库 Apache-2.0，提供后训练、推理和 LIBERO-LONG 权重。需适配动作通道。</td></tr>
+        <tr><td><a href={github+"dreamzero0/dreamzero"}>DreamZero</a></td><td>联合预测视频和动作，适合研究跨机器人迁移和少样本后训练。</td><td>训练代码 Apache-2.0。<a href="https://huggingface.co/GEAR-Dreams/DreamZero-DROID">14B DROID 权重</a>为 CC BY-NC 4.0。</td></tr>
+        <tr><td><a href={repo}>Motubrain 2.0</a></td><td>多视角几何辅助抓取，外层智能体拆分任务、调用工具并检查执行结果。</td><td>20B、8B Nano、蒸馏与评测权重。主仓库及配套权重采用 CC BY-NC-SA 4.0。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <h3>同一段视频，三种不同的学习目标</h3>
+  <p><strong>学画面。</strong>把视频切成连续片段，给模型一段历史和下一步操作，让它生成后续片段。以 <a href="https://huggingface.co/tencent/Hy-Nomas">Hy-Nomas</a> 为例，片段之间按时间自回归，片段内部用扩散模型去噪，前面的信息通过 KV Cache 复用。长时间运行时，一次画错的位置可能会成为下一段的输入，错误会累积。</p>
+  <p><strong>学变化。</strong> <a href={github+"facebookresearch/vjepa2"}>V-JEPA 2-AC</a> 可以把当前画面和目标画面编码为特征。试几组动作，预测每组动作后的特征，再挑接近目标的一组。这样省去了逐个方案渲染视频的开销，但如果特征忽略了把手与指尖的间隙，规划也可能判断失误。</p>
+  <p><strong>学控制。</strong> <a href={github+"dreamzero0/dreamzero"}>DreamZero</a> 等 WAM 使用带动作记录的示范，把环境接下来怎样变化与机器人该怎样动联系起来。视频能提供丰富的运动信号，真机操作还依赖精确时间戳、动作单位、相机标定和控制频率。普通视频里往往看不到夹爪用了多大力。</p>
+  <h3>根据手上的设备选起点</h3>
+  <p><strong>手头只有一张 RTX 4090，想做键盘漫游</strong>，可以从 Hy-Nomas 官方单卡配置入手。它把 DiT 权重和 KV 缓存以 INT8 存放，计算仍用 BF16。先让镜头绕一圈，观察门牌号或桌上物品是否改变。能装进显存和能实时响应，需要分别实测。</p>
+  <p><strong>想让机械臂真能抓到球</strong>，先看动作接口是否匹配。给末端位移增量的模型和接收关节绝对角度的控制器之间还需要转换。相机位置、坐标系和夹爪开合方向同样要核对。</p>
+
+  <h2 id="test">{toc[2].text}</h2>
+  <p>给同一台机器人、同一条指令和同一组初始场景，先测简单策略，再逐项加入未来预测、几何特征、失败重试。每次只改一项，才能看出收益来自哪里。</p>
+  <div class="tests">
+    <section><b>01 · 换动作</b><p>从同一帧出发，分别停住、拉开、松手。对照真实轨迹，记录把手位移误差和没有移动时的误报率。</p></section>
+    <section><b>02 · 换环境</b><p>换光照、机位和物品类别，保留固定测试集。把各组成功率与最差一组都列出来。</p></section>
+    <section><b>03 · 加干扰</b><p>在仿真里让夹爪抓空。统计被发现的失败占比、恢复次数和最终成功率，限制最大重试次数。</p></section>
+    <section><b>04 · 计时间</b><p>从取帧到控制器收到动作测 P95 延迟，另记峰值显存、每回合总耗时和每小时成功次数。</p></section>
+  </div>
+  <p>举个预算例子。控制器每秒消费 20 个动作点，一次预测 16 个点，但只执行前 4 个就刷新。异步执行时，下一批动作的准备窗口约为 <strong>4 ÷ 20 = 200 毫秒</strong>。采集、传输、推理和下发合计如果常花 260 毫秒，动作队列就会断档。此时要看尾延迟，视频生成帧率不能代替控制频率。</p>
+
+  <h2 id="motubrain">{toc[3].text}</h2>
+  <p>以下追踪生数科技 12 月 2 日的<a href="https://mp.weixin.qq.com/s/xdzlfRp4nUosWQJIcTo_lA">微信发布原文</a>。最值得复查的两件事是首批数据后来放出了多少，以及发布时的“五项第一”在今天的榜单中对应哪些记录。</p>
+  <ul>
+    <li><strong>12 月 1 日</strong>，<a href={repo+"#news"}>仓库公告</a>列出推理代码与模型权重，以及 SGLang Diffusion、vLLM-Omni 服务集成。Nano-Base 在该公告中只支持原生后端。</li>
+    <li><strong>12 月 2 日</strong>，微信原文公布首批 288.02 小时真机数据和千小时计划。<a href={github+"shengshu-ai/Motubrain-2.0-Audition"}>Audition</a> 提供 60 项质检算子，可检查时间同步、位姿和相机标定等问题。</li>
+    <li><strong>12 月 7 日</strong>，发布 <a href={releases+"ICL-Distill"}>Entangle 四步蒸馏权重</a>。可以把人类示范视频放进上下文，引导机器人执行新动作。这条路线值得测示范视角、左右手和机器人结构变化后的迁移效果。</li>
+    <li><strong>截至 12 月 30 日</strong>，<a href="https://huggingface.co/datasets/GensPI/Motubrain-Astribot-S1">Astribot S1 数据卡</a>已标注约 1,000 小时审核后的示范，提供 MBDF 和 LeRobot v3 两种格式，时长按真实交互去重。<a href="https://huggingface.co/collections/GensPI/motubrain-20">模型集合</a>可查到 12 个条目，含六套基准专用权重。</li>
+  </ul>
+  <p><strong>复现边界。</strong><a href={blog}>技术博客</a>列出的训练规模约为 50 万小时具身数据，另有约 200 万小时互联网视频。千小时数据集适合研究数据处理和适配。要重训同规模基座，仍缺其余语料与完整训练流程。主模型和 S1 数据卡均标注非商业、相同方式共享条款。</p>
+
+  <h2 id="architecture">{toc[4].text}</h2>
+  <div class="flow">
+    <div><b>任务层 · Harness</b><span>把“取出球”拆成开抽屉、定位、抓取、检查</span></div>
+    <small>↓　选择技能，传入当前指令与相机观测</small>
+    <div class="streams"><b>20B WAM · 四路信息</b><div>{["语言 · 做什么","视频 · 如何变化","几何 · 在哪里","动作 · 怎么动"].map(s=><span>{s}</span>)}</div></div>
+    <small>↓　预测一段动作，控制器执行其中一段</small>
+    <div><b>环境反馈 ↺</b><span>相机重新观察。如果把手滑脱，回到任务层决定如何重试。</span></div>
+  </div>
+  <p><strong>训练时怎样用人类视频？</strong> <a href={blog}>团队用 Canonical55</a> 把不同来源的动作映射到 55 个维度。比如人类视频能提取手部轨迹，却没有机器人关节读数。训练时只计算有效维度的动作误差，完全没有动作标签的片段仍能用于视频预测。数据处理由 Argo Workflows 调度，Ray Data 分批处理，视频与文本特征可以提前离线计算。</p>
+  <p><strong>几何信息怎样帮助抓取？</strong> 以 Vidu 视频权重为起点，冻结的 Depth Anything 3 从当前 RGB 画面提取几何特征。动作分支在指定层读取几何、视频与语言信息，视频和语言分支不反向读取动作与几何。这样可以借用视频中的运动知识，同时给抓取动作补充空间线索。</p>
+  <p><strong>怎样缩短等待？</strong> <a href={repo+"/blob/main/docs/usage.md"}>推理指南</a>区分了蒸馏与缓存。蒸馏让学生用四步求解。DiT Cache 在单次预测里根据相邻步骤的变化决定是否跳过一次网络计算。四步版默认完整计算，启用缓存后最多跳过第 4 次前向，求解器仍走四步。不能直接把步数降幅当成端到端加速比。</p>
+  <h3>真机上，91% 的分母有多大？</h3>
+  <p>看<a href={repo+"#agentic-control-and-rsi-results"}>团队的真机记录</a>。在指令已覆盖的四项桌面任务上，每项试 8 次。单独用 WAM 成功 7 次（约 22%），Harness 禁用 WAM 工具仍成功 25 次，两者配合成功 29 次（约 91%）。这说明任务拆解、其他工具和结果检查也贡献了很大一部分提升。</p>
+  <div class="results">
+    {[["WAM 单独执行",7],["Harness 关闭 WAM",25],["Harness 调用 WAM",29]].map(([name,n])=>
+      <div><span>{name}</span><meter min="0" max="32" value={Number(n)}>{n}/32</meter><b>{n}/32</b></div>
+    )}
+  </div>
+  <p>把另外两项桌面任务也算进来，组合系统为 <strong>32/48，约 66.7%</strong>。另一次在十项开发任务上的迭代保持模型权重不变，修改工具、技能和指令，成功次数从 31/71 提升到 45/71，单回合耗时中位数也从 144 秒增加到 487 秒。要判断吞吐是否改善，还需总耗时与全部回合记录。</p>
+
+  <h2 id="benchmarks">{toc[5].text}</h2>
+  <p><strong>“五项第一”指发布页选定的模型和指标。</strong> 对照<a href={release}>产品发布页</a>与<a href={docs+"evaluation.md"}>仓库评测明细</a>，可以还原六项仿真评测中五项第一的由来。榜单后续会加入新选手，有的还会纳入能调用工具的 Agent。下面保留发布页前五名，旁边列出主办方记录或可复查的分项。</p>
+  <nav class="jumps" aria-label="跳转到基准">{boards.map(b=><a href={"#"+b.id}>{b.title}</a>)}</nav>
+  <p>现在能在主办方页面核对到 RoboCasa365 总榜第 5、RoboDojo 仿真策略得分榜第 7、EBench 混合榜第 2。LIBERO-Plus 和 VLABench 仅确认在作者对比表中排第 1，未核实同协议的实时总榜名次。各项分母不同，不计算跨榜平均。</p>
+  {boards.map((b,i)=>(
+    <section class="board">
+      <h3 id={b.id}><small>0{i+1}</small> {b.title}</h3>
+      <strong>{b.question}</strong>
+      <p>{b.protocol}</p>
+      <div class="pair">
+        {[
+          {source:"产品发布页 · 前五",url:release,metric:"成功率 %",rows:b.launch},
+          {source:b.source,url:b.url,metric:b.metric,rows:b.comparison},
+        ].map(({source,url,metric,rows})=>(
+          <table>
+            <caption><a href={url}>{source} ↗</a></caption>
+            <thead><tr><th scope="col">#</th><th scope="col">{rows===b.comparison && b.id==="libero-plus"?"扰动":"参评模型"}</th><th scope="col">{metric}</th></tr></thead>
+            <tbody>{rows.map(([name,value],pos)=>(
+              <tr class:list={{ours:name.startsWith("Motubrain")}}>
+                <td>{pos+1}</td><th scope="row">{name}</th><td>{value}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        ))}
+      </div>
+      {b.id==="robodojo" && <aside class="math">
+        <b>成功率怎样从 40.91% 变成 33.91%？</b>
+        <span>四项平均　(39.17 + 52.89 + 35.83 + 35.75) ÷ 4 = 40.91%</span>
+        <span>加上 Open　(40.91 × 4 + 5.92) ÷ 5 ≈ 33.91%</span>
+        <span>这两个数字都按成功率计算。上表的 41.28 是包含部分进展的得分。</span>
+      </aside>}
+      <p>{b.finding}</p>
+      <p>{b.check}</p>
+      <div class="links">
+        <a href={releases+b.title}>评测权重</a>
+        <a href={docs+b.guide}>{b.id==="vlabench"?"评测协议":"复现指南"}</a>
+        {b.id==="robocasa365" && <a href={github+"robocasa-benchmark/leaderboard/blob/main/submissions_md/motubrain2_2026_11_10.md"}>原始提交</a>}
+        {b.id==="libero-plus" && <a href={github+"sylvestf/LIBERO-plus"}>基准代码</a>}
+        {b.id==="vlabench" && <a href={github+"OpenMOSS/VLABench"}>基准代码</a>}
+      </div>
+    </section>
+  ))}
+  <h3>第六项 RoboTwin 2.0 去哪了？</h3>
+  <p><a href={release}>发布页</a>给出的双臂任务平均成功率是 87.29%，低于 CloudRobo-WM 的 88.98%，所以没计入五项第一。<a href={docs+"evaluation.md#robotwin-20"}>仓库结果表</a>的四步 DMD 版本在干净场景为 91.50%，随机场景为 83.16%，等权平均 87.33%。仓库明确保留图表差异，两者分别引用。</p>
+  <h2 id="takeaway">{toc[6].text}</h2>
+  <p>建议先跑 <a href={docs+"libero-plus.md"}>LIBERO-Plus</a>。固定权重版本、相机历史、随机种子和四步配置，抽取少量场景检查输入输出，再跑齐 10,030 个变体。随后只打开缓存，记录各扰动组成功率和取帧到动作的 P95 延迟。小样本用来排查接口，完整测试才适合与榜单比较。</p>
+  <p>如果目标是厨房家务，再用 <a href={docs+"robocasa365.md"}>RoboCasa365</a> 做未见组合测试，同时记录失败重试的时间成本。决定是否引入 Harness 时，至少保留单独 WAM、仅工具编排、二者组合三组结果。这样才能判断下一笔算力预算该投给模型、传感器还是任务执行系统。</p>
+</ArticleLayout>
+
+<style>
+  .matrix table {display:table;table-layout:fixed;line-height:1.7}
+  .matrix :is(td,th) {min-width:0;overflow-wrap:anywhere;vertical-align:top}
+  .matrix thead th:first-child {width:23%}
+  .matrix td:first-child {font-weight:650}
+  .matrix .family th,.math {background:var(--accent-soft);color:var(--accent-dark)}
+  .tests,.pair {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+  .tests section,.flow,.results,.math {padding:1.1rem;border-radius:var(--radius-md)}
+  .tests section,.results,.pair table {border:1px solid var(--line);background:var(--paper-strong)}
+  .tests b,.results b,.flow b {color:var(--accent-dark)}
+  .tests p {margin:.35rem 0 0;line-height:1.65;font-size:.95rem}
+  .flow {background:#163e39;display:grid;text-align:center;gap:.5rem}
+  .flow>div {background:var(--paper-strong);border-radius:10px;display:grid;padding:.8rem;font-size:.93rem}
+  .flow small {color:#e4f4ef;line-height:1.6}
+  .flow .streams {background:var(--accent-soft)}
+  .streams div {display:grid;grid-template-columns:repeat(4,1fr);gap:.4rem;margin-top:.5rem}
+  .streams span {background:#fff9ee;padding:.3rem;font-size:.85rem;border-radius:5px}
+  .results div {display:grid;align-items:center;grid-template-columns:10rem 1fr 3rem;gap:.7rem;font-size:.92rem;font-variant-numeric:tabular-nums}
+  meter {width:100%;height:1.25rem;accent-color:var(--accent)}
+  meter::-webkit-meter-optimum-value {background:var(--accent)}
+  .jumps,.links {display:flex;gap:.5rem 1rem;flex-wrap:wrap;font-size:.9rem}
+  .jumps a {padding:.25rem .6rem;background:var(--accent-soft);border-radius:6px;text-decoration:none}
+  .board h3 {font-size:1.6rem;display:flex;align-items:center;gap:.6rem}
+  .board h3 small {color:var(--warm);font-size:1rem}
+  .pair {align-items:start}
+  .pair table {display:table;table-layout:fixed;margin:0;line-height:1.55;font-size:.83rem}
+  .pair caption {text-align:left;padding:.4rem 0;font-weight:650}
+  .pair :is(th,td) {min-width:0;border-width:0 0 1px;padding:.6rem .35rem;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+  .pair tr :first-child {width:1.9rem;text-align:center}
+  .pair tr :last-child {width:5.2rem;text-align:right;padding-right:.6rem}
+  .pair tbody th {background:none;font-weight:500}
+  .pair .ours :is(th,td) {background:var(--accent-soft);color:var(--accent-dark);font-weight:700}
+  .math {display:grid;gap:.4rem;margin-top:1rem;line-height:1.65;font-size:.94rem}
+  @media(max-width:720px) {
+    .tests,.pair {grid-template-columns:1fr}
+    .streams div {grid-template-columns:repeat(2,1fr)}
+    .results div {grid-template-columns:8.7rem 1fr 2.6rem;gap:.35rem;font-size:.8rem}
+    .matrix :is(table,tbody,tr,td,.family th) {display:block}
+    .matrix thead {display:none}
+    .matrix td {border:0;padding:.15rem .75rem}
+    .matrix td:last-child {color:var(--ink-soft);font-size:.84rem}
+    .matrix tr:not(.family) {border:1px solid var(--line);border-top:0;background:var(--paper-strong);padding:.6rem 0}
+  }
+</style>

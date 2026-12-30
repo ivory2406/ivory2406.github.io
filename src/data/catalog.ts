@@ -213,8 +213,8 @@ export const topics = {
     ],
   },
   video: {
-    title: "视频理解与生成",
-    description: "查模型与榜单，了解数字人加速、视频分析和可控生成。",
+    title: "视频理解、生成与世界模型",
+    description: "查模型与榜单，从可控视频生成读到机器人如何预测动作后果。",
     articles: [
       {
         href: "/learn/video-models-landscape/",
@@ -250,6 +250,14 @@ export const topics = {
         tags: ["视频理解", "视频生成", "预训练", "后训练", "Coding Agent", "可控生成"],
         readingTime: "约 20 分钟",
         accent: "warm",
+      },
+      {
+        href: "/learn/open-world-models/",
+        chapter: "16 · WORLD MODELS",
+        title: "开源世界模型调研与 Motubrain 2.0 五榜追踪",
+        description: "拉开一个抽屉，看懂视频、空间、潜在状态和动作预测。对照十个开源项目，再核实 Motubrain 2.0 的五项榜单与真机表现。",
+        tags: ["世界模型", "World Model", "具身智能", "WAM", "Motubrain", "Benchmark"],
+        readingTime: "约 14 分钟",
       },
     ],
   },
