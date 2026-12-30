@@ -167,8 +167,8 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
     <div class="stage">
       <span>STAGE 05</span>
       <div>
-        <h2>组织数据与闲时算力</h2>
-        <p>CPU 准备数据，GPU 成批计算，存储承接输入与结果；先分清调度、执行与存储的职责。</p>
+        <h2>组织数据与调度算力</h2>
+        <p>从一批视频出发，看作业如何排队、GPU 怎样分配，以及数据和权重从哪里来。</p>
       </div>
     </div>
     <div class="lesson-grid">
@@ -178,6 +178,14 @@ import BaseLayout from "../../layouts/BaseLayout.astro";
         title="闲时 GPU：把工作流拆对，才能把卡用好"
         description="比较 Ray、字节多模态实践与相关开源框架，理解 batch、抢占及 CPU/GPU 资源生命周期。"
         tags={["Ray", "Batch", "GPU 调度", "多模态数据"]}
+      />
+      <LessonCard
+        href="/learn/gpu-scheduling/"
+        chapter="08·B · GPU SCHEDULING"
+        title="Volcano 和 Kueue 怎么调度 GPU？"
+        description="明明空着 8 张卡，为什么训练还在等？用两组交互动图对比成组调度、拓扑感知准入和跨队列抢占，再读两份 YAML。"
+        tags={["Volcano", "Kueue", "GPU 调度", "交互动画"]}
+        accent="warm"
       />
       <LessonCard
         href="/learn/seaweedfs/"

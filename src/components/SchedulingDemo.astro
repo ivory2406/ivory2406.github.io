@@ -1,0 +1,247 @@
+---
+import { placement, quota, symbols } from "../data/gpuScheduling";
+
+interface Props {
+  kind: "placement" | "quota";
+}
+
+const physical = Astro.props.kind === "placement";
+const demo = physical ? placement : quota;
+const [first] = demo.choices[0].steps;
+const key = physical
+  ? ["每格 1 张卡", "旧 = 已占用", "试 = 试排", "1、2 = 已绑定的 Pod"]
+  : ["每格 1 份 GPU 配额", "评 = 评测", "借 = 借用中", "退 = 退出中", "训 = 训练"];
+const labels = physical ? ["1 号 Pod", "2 号 Pod"] : ["训练队列", "评测队列"];
+---
+<figure class:list={["demo", Astro.props.kind]} data-scheduling={Astro.props.kind}>
+  <figcaption>{demo.title}</figcaption>
+  <div class="options" role="group" aria-label="切换策略以对比调度结果">
+    {demo.choices.map((choice, i) => (
+      <button type="button" aria-pressed={i === 0}>{choice.name}</button>
+    ))}
+  </div>
+  <div class="status">
+    {labels.map((label, i) => <div>{label}<b>{first.status[i]}</b></div>)}
+  </div>
+  <div class="board" aria-hidden="true">
+    {first.lanes.map((lane, i) => (
+      <div class="lane">
+        <div class="header"><b>{demo.rows[i]}</b><span>{lane.label}</span></div>
+        <div class="cells">
+          {lane.cells.map(cell => <span data-cell={cell}>{symbols[cell]}</span>)}
+        </div>
+      </div>
+    ))}
+  </div>
+  <div class="key">{key.map(item => <span>{item}</span>)}</div>
+  <div class="stage-picker" role="group" aria-label="直接选择步骤">
+    {demo.stages.map((stage, i) => <button type="button" aria-current={i === 0 ? "step" : undefined}>{stage}</button>)}
+  </div>
+  <div class="copy" aria-live="off">
+    <strong>{first.title}</strong>
+    <span>{first.detail}</span>
+  </div>
+  <div class="actions">
+    <button type="button" class="play">播放</button>
+    <button type="button" class="prev" disabled>上一步</button>
+    <button type="button" class="next">下一步</button>
+    <span class="count">1 / {demo.stages.length}</span>
+  </div>
+  <noscript>启用 JavaScript 可切换演示步骤。下文也有完整的过程说明。</noscript>
+</figure>
+
+<script>
+  import { placement, quota, symbols } from "../data/gpuScheduling";
+
+  function setup(root: HTMLElement) {
+    const demo = root.dataset.scheduling === "placement" ? placement : quota;
+    const choices = [...root.querySelectorAll<HTMLButtonElement>(".options button")];
+    const stages = [...root.querySelectorAll<HTMLButtonElement>(".stage-picker button")];
+    const lanes = root.querySelectorAll(".lane");
+    const statuses = root.querySelectorAll(".status b");
+    const copy = root.querySelector(".copy")!;
+    const play = root.querySelector<HTMLButtonElement>(".play")!;
+    const prev = root.querySelector<HTMLButtonElement>(".prev")!;
+    const next = root.querySelector<HTMLButtonElement>(".next")!;
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)");
+    const last = stages.length - 1;
+    let mode = 0, step = 0;
+    let auto = !reduced.matches;
+    let visible = false;
+    let timer: number | undefined;
+
+    function render() {
+      const frame = demo.choices[mode].steps[step];
+      choices.forEach((button, i) => button.setAttribute("aria-pressed", String(i === mode)));
+      stages.forEach((button, i) => {
+        if (i === step) button.setAttribute("aria-current", "step");
+        else button.removeAttribute("aria-current");
+        button.classList.toggle("passed", i < step);
+      });
+      frame.lanes.forEach((lane, i) => {
+        statuses[i].textContent = frame.status[i];
+        lanes[i].querySelector(".header span")!.textContent = lane.label;
+        lanes[i].querySelectorAll<HTMLElement>("[data-cell]").forEach((chip, j) => {
+          const cell = lane.cells[j];
+          if (chip.dataset.cell === cell) return;
+          chip.dataset.cell = cell;
+          chip.textContent = symbols[cell];
+          if (!reduced.matches) {
+            chip.animate([
+              { transform: "translateY(-7px) scale(.76)", opacity: .3 },
+              { transform: "translateY(0) scale(1)", opacity: 1 }
+            ], { duration: 420, delay: (j % 4) * 70, fill: "backwards", easing: "ease-out" });
+          }
+        });
+      });
+      copy.querySelector("strong")!.textContent = frame.title;
+      copy.querySelector("span")!.textContent = frame.detail;
+      root.querySelector(".count")!.textContent = (step + 1) + " / " + (last + 1);
+      prev.disabled = step === 0;
+      next.disabled = step === last;
+      schedule();
+    }
+
+    function schedule() {
+      window.clearTimeout(timer);
+      if (step === last) auto = false;
+      const playing = auto && visible && !document.hidden;
+      play.textContent = step === last ? "重播" : auto ? "暂停" : "播放";
+      copy.setAttribute("aria-live", auto ? "off" : "polite");
+      root.classList.toggle("playing", playing);
+      if (playing) timer = window.setTimeout(() => { step++; render() }, 5400);
+    }
+
+    function select(index: number) {
+      auto = false;
+      step = index;
+      render();
+    }
+    choices.forEach((button, i) => button.addEventListener("click", () => {
+      mode = i;
+      // 起点和终点可能完全相同，此时直接对照最能看出策略差异的步骤。
+      const sameFrame = demo.choices.every(choice => choice.steps[step] === demo.choices[0].steps[step]);
+      select(sameFrame ? (demo === placement ? 2 : 3) : step);
+    }));
+    stages.forEach((button, i) => button.addEventListener("click", () => select(i)));
+    prev.addEventListener("click", () => select(step - 1));
+    next.addEventListener("click", () => select(step + 1));
+    play.addEventListener("click", () => {
+      if (step === last) step = 0;
+      auto = !auto;
+      render();
+    });
+    reduced.addEventListener("change", () => { if (reduced.matches) select(step) });
+    document.addEventListener("visibilitychange", schedule);
+    new IntersectionObserver(([entry]) => {
+      visible = entry.intersectionRatio >= .25;
+      schedule();
+    }, { threshold: .25 }).observe(root);
+  }
+  document.querySelectorAll<HTMLElement>("[data-scheduling]").forEach(setup);
+</script>
+
+<style>
+  .demo {
+    margin: 1.6rem 0;
+    border-radius: var(--radius-md);
+    border: 1px solid var(--line);
+    padding: clamp(12px, 3vw, 26px);
+    background: var(--paper-strong);
+    font-size: .92rem;
+    line-height: 1.6;
+    --rust: #9c431e;
+    --blue: #365a80;
+  }
+  figcaption { font-size: 1.13rem; font-weight: 750; margin-bottom: 14px }
+  button {
+    color: var(--ink-soft);
+    border: 1px solid transparent;
+    background: var(--paper);
+    cursor: pointer;
+    border-radius: 9px;
+    padding: 9px 4px;
+    font-size: .87rem;
+    font-weight: 650;
+    line-height: 1.45;
+    min-height: 40px;
+  }
+  button:focus-visible { outline: 2px solid var(--warm); outline-offset: 2px }
+  button:enabled:hover { color: var(--accent-dark); border-color: var(--accent) }
+  .options, .stage-picker { display: grid; grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 6px }
+  .options button[aria-pressed=true], .actions .play { background: var(--accent-dark); color: white }
+  .options button[aria-pressed=true]:hover, .actions .play:hover { background: var(--accent); color: white }
+  .status, .board { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px }
+  .status {
+    margin: 20px 0 10px;
+    background: var(--ink);
+    color: #fffdf8;
+    border-radius: 12px;
+    padding: 13px 16px;
+    font-size: .85rem;
+  }
+  .status div, .header { display: flex; align-items: baseline; justify-content: space-between }
+  .status div + div { border-left: 1px solid #66716d; padding-left: 14px }
+  .status b { color: #9fe1cf }
+  .lane { border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: var(--paper) }
+  .header { gap: 4px; margin-bottom: 12px }
+  .header span, .key, .count { font-size: .79rem; color: var(--ink-soft); font-variant-numeric: tabular-nums }
+  .cells { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 6px }
+  [data-cell] {
+    display: grid; place-items: center; position: relative; height: 44px;
+    border-radius: 7px; background: #fffdf8; font-size: .86rem; font-weight: 750;
+    color: white; border: 1px solid transparent; transition: background-color .28s;
+  }
+  .placement [data-cell]::after {
+    content: ""; width: 56%; height: 3px; position: absolute; bottom: 3px;
+    background: repeating-linear-gradient(90deg, currentColor 0 2px, transparent 2px 4px); opacity: .42;
+  }
+  [data-cell=free] { color: #a7a08f; border-color: var(--line) }
+  [data-cell=busy] { background: #646d69 }
+  [data-cell=w1], [data-cell=train] { background: var(--accent) }
+  [data-cell=w2], [data-cell=eval] { background: var(--blue) }
+  [data-cell=borrowed] { background: var(--rust) }
+  [data-cell=trial], [data-cell=exiting] { background: var(--warm-soft); color: var(--rust); border: 1.5px dashed currentColor }
+  .key { display: flex; flex-wrap: wrap; gap: 2px 14px; justify-content: center; margin: 10px 0 16px }
+  .key span { white-space: nowrap }
+  .stage-picker button { border-radius: 0; border-top: 3px solid var(--line); background: transparent; font-size: .8rem; position: relative }
+  .stage-picker .passed { border-top-color: var(--accent); color: var(--accent-dark) }
+  .stage-picker button[aria-current] { color: var(--rust); border-top-color: var(--warm); background: #faf0e7 }
+  .playing .stage-picker button[aria-current]::before {
+    content: ""; position: absolute; top: -3px; left: 0; height: 3px; width: 100%;
+    transform-origin: left; background: var(--rust); animation: tick 5.4s linear;
+  }
+  @keyframes tick { from { transform: scaleX(0) } }
+  .copy { margin: 16px 0; min-height: 5.6em; color: var(--ink-soft) }
+  .copy strong { display: block; font-size: 1rem; margin-bottom: 5px }
+  .actions { display: flex; align-items: center; gap: 8px }
+  .actions button { padding-inline: 16px }
+  .actions .count { margin-left: auto; white-space: nowrap }
+  .actions button:disabled { opacity: .52; cursor: default }
+  @media (max-width: 580px) {
+    figcaption { font-size: 1rem }
+    .options, .stage-picker, .cells { gap: 4px }
+    .status, .board { gap: 6px }
+    .status { font-size: .78rem; padding: 10px 8px; margin-top: 12px }
+    .status div + div { padding-left: 6px }
+    .lane { padding: 8px }
+    .header { margin-bottom: 8px; font-size: .79rem }
+    .header span, .key, .count { font-size: .73rem }
+    .quota .header { display: grid; gap: 0 }
+    [data-cell] { height: 36px; font-size: .77rem }
+    .key { justify-content: flex-start; column-gap: 10px }
+    .quota .status div { display: grid; justify-content: center; justify-items: center }
+    button, .stage-picker button { padding-inline: 0; font-size: .75rem }
+    .actions button { padding-inline: 11px }
+    .copy { min-height: 7.5em; font-size: .86rem }
+    .copy strong { font-size: .94rem }
+  }
+  @media (max-width: 370px) {
+    .status div { display: grid; justify-content: center; justify-items: center }
+    .options button { font-size: .68rem }
+    .actions button { padding-inline: 8px }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .playing .stage-picker button[aria-current]::before { animation: none }
+  }
+</style>

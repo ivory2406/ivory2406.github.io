@@ -1,0 +1,264 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import SchedulingDemo from "../../../components/SchedulingDemo.astro";
+import { Code } from "astro:components";
+
+const toc = [
+  ["eight", "空着 8 张卡，为什么还要等？"],
+  ["pipeline", "从提交作业到第一步训练"],
+  ["volcano", "Volcano 怎么凑齐一组 Pod"],
+  ["kueue", "Kueue 怎么决定谁能进场"],
+  ["quota", "借出去的配额何时能收回？"],
+  ["yaml", "两份 YAML 有什么不同？"],
+  ["ecosystem", "开源调度框架怎么搭配"],
+  ["cases", "训练和在线推理怎么选"],
+  ["debug", "作业卡住了，先看哪里？"],
+].map(([slug, text]) => ({ slug, text, depth: 2 }));
+
+const volcanoJob = `apiVersion: batch.volcano.sh/v1alpha1
+kind: Job
+metadata:
+  name: pair-volcano
+  namespace: ml
+spec:
+  schedulerName: volcano
+  queue: train
+  minAvailable: 2
+  tasks:
+    - name: worker
+      replicas: 2
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: worker
+              image: busybox:1.37
+              command: ["sleep", "60"]
+              resources:
+                limits:
+                  nvidia.com/gpu: 4`;
+
+const kueueJob = `apiVersion: batch/v1
+kind: Job
+metadata:
+  name: pair-kueue
+  namespace: ml
+  labels:
+    kueue.x-k8s.io/queue-name: train
+spec:
+  parallelism: 2
+  completions: 2
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: worker
+          image: busybox:1.37
+          command: ["sleep", "60"]
+          resources:
+            limits:
+              nvidia.com/gpu: 4`;
+
+const inspectJobs = `# Kueue 路径，先按原生 Job 的 UID 找到对应的 Workload
+kubectl describe jobs.batch pair-kueue -n ml
+JOB_UID=$(kubectl get jobs.batch pair-kueue -n ml -o jsonpath='{.metadata.uid}')
+kubectl describe workloads.kueue.x-k8s.io -n ml \\
+  -l "kueue.x-k8s.io/job-uid=$JOB_UID"
+kubectl get localqueues.kueue.x-k8s.io -n ml
+kubectl get clusterqueues.kueue.x-k8s.io
+
+# Volcano 路径，查看作业、分组条件和队列
+kubectl describe jobs.batch.volcano.sh pair-volcano -n ml
+kubectl get podgroups.scheduling.volcano.sh -n ml
+kubectl describe queues.scheduling.volcano.sh train
+
+# 两条路径都可以查 Pod 落点与事件
+kubectl get pods -n ml -o wide
+kubectl get events -n ml --sort-by=.metadata.creationTimestamp`;
+---
+<ArticleLayout
+  title="Volcano 和 Kueue 怎么调度 GPU？"
+  description="同样是两台机器、八张空闲卡，为什么有时训练作业占着卡等，有时连 Pod 都没创建？用两组动画拆开成组调度、配额借用与抢占，再读两份作业配置。"
+  chapter="08·B" difficulty="从入门到工程" readingTime="约 14 分钟" updated="2026-12-30"
+  tags={["GPU 调度", "Kubernetes", "Volcano", "Kueue", "Ray"]} toc={toc}>
+  <p>晚上十点，一次双机训练提交了。看板显示还有 8 张 GPU 可分配，训练恰好也要 8 张。十分钟后，日志却还停在“等待其他进程加入”。再看队列，作业明明已经通过了准入。</p>
+  <p>这里有两个决定。<strong>准入</strong>决定这个作业现在能不能使用团队的资源额度。<strong>放置</strong>决定每个执行单元具体落在哪台机器上。Kueue 主要管理前者，也能在准入时考虑节点拓扑。Volcano 既管理批作业队列，也提供能把一组执行单元放到合适节点上的调度器。</p>
+
+  <h2 id="eight">{toc[0].text}</h2>
+  <p>假设集群只有两台八卡机。节点 A 空闲 6 张，节点 B 空闲 2 张。作业需要两个训练工作单元（worker），每个放进一个 <strong>Pod</strong>。Pod 是 Kubernetes 放置到一台机器上的基本单元。每个 Pod 申请 4 张整卡，可以启动 4 个训练进程。这里要求两个 Pod 的进程都到齐才能训练。</p>
+  <p>先点动图里的「等待」，再切换上面的三种方案。留意节点 A 上的 4 张卡有没有被占用。</p>
+  <SchedulingDemo kind="placement" />
+  <p class="note">这是同一组条件下的三条示意路径。Volcano 启用 gang 插件，Kueue 第一条路径采用普通逐 Pod 调度，第二条使用拓扑感知调度（TAS）。假设队列配额充足，没有其他作业插队，关闭抢占和扩容，忽略 CPU 等其他限制。第 4 步都是 B 上一个旧任务结束，归还 2 张卡。</p>
+  <p>算一遍就能看出差异。A 最多放下 <code>⌊6 ÷ 4⌋ = 1</code> 个，B 最多放下 <code>⌊2 ÷ 4⌋ = 0</code> 个。剩下的两份 2 卡空间分散在两台机器上，凑不出另一个 4 卡 Pod。这就是<strong>资源碎片</strong>。如果起初两台机器各空闲 4 张，总数没变，两个 Pod 却都能放下。</p>
+  <p>假设 1 号 Pod 先占着 4 张卡，纯等了 10 分钟，就消耗了 <strong>40 GPU·分钟</strong>。成组调度能避免这段占用。不过，空出来的 4 张卡得有合适的小任务来用，才会增加集群的有效产出。若小任务长期不退出，大作业甚至可能等得更久。</p>
+
+  <h2 id="pipeline">{toc[1].text}</h2>
+  <p>用户提交一次训练，平台要依次回答下面几个问题。不同框架可以合并其中的步骤，排障时仍值得把它们分开。</p>
+  <ol class="path">
+    <li><strong>作业需要什么？</strong>用户声明要几个 worker、每个需要多少 CPU、内存和 GPU。作业控制器按规格创建和管理 Pod。固定规模的同步训练要明确最少要启动几个 worker。</li>
+    <li><strong>现在轮到它了吗？</strong>队列系统比较优先级、团队配额和机器类型。作业可以先挂起，等到允许启动才创建 Pod。</li>
+    <li><strong>每个 Pod 去哪里？</strong>调度器过滤掉资源不够、型号不符或不允许使用的节点，再为可行节点打分。确定 Pod 与节点的对应关系叫作<strong>绑定</strong>。</li>
+    <li><strong>进程拿到卡了吗？</strong>绑定后，节点上的 kubelet 负责启动容器。在传统设备插件路径下，它与厂商插件配合，把具体设备交给容器。拉镜像、挂载存储、准备驱动环境都可能耗时。</li>
+    <li><strong>模型开始计算了吗？</strong>训练程序加载权重，各进程按编号会合，建立通信组，再开始第一个训练步。Pod 已经 Running 甚至 Ready，都不能单独证明模型在推进。</li>
+  </ol>
+  <p>这里的“空闲”按可分配资源减去已承诺的请求量计算。传统 NVIDIA 设备插件用 <code>nvidia.com/gpu</code> 报告资源，本文假设一个单位是一张物理卡。某个 Pod 申请了 4 张卡后，即使此刻它在等数据、计算利用率为零，这 4 张卡也仍然算已分配。如果一张物理卡被切成多个独立实例（MIG），或按时间片共享，就要先确认一个资源单位代表什么。</p>
+  <p class="note">基础机制可查阅 Kubernetes 的<a href="https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/">调度器说明</a>与<a href="https://kubernetes.io/docs/tasks/manage-gpus/scheduling-gpus/">GPU 设备插件指南</a>。本文按 Volcano 1.16.1、Kueue 0.21.2 的实现和文档解释示例，动画只表达决策顺序，时间和资源数字用于演算。</p>
+
+  <h2 id="volcano">{toc[2].text}</h2>
+  <p>如果场景换成独立的视频打标，先启动一个 worker 就能处理一半数据。同步训练的约束更强，少一个参与者，其他进程可能全停在第一次集合通信上。<strong>Gang Scheduling（成组调度）</strong>把这个依赖提前告诉调度器，让它在提交绑定之前先检查最低成员数。</p>
+  <h3>从 VolcanoJob 到 PodGroup</h3>
+  <p><a href="https://volcano.sh/zh-hans/docs/concepts/volcanojob/">VolcanoJob</a> 描述要执行的任务，例如两个相同的 worker。控制器为它建立 <a href="https://volcano.sh/zh-hans/docs/concepts/podgroup/">PodGroup</a>，把一起调度的 Pod 归为一组，并关联一个 Queue。这个例子里，作业的 <code>minAvailable: 2</code> 对应组的 <code>minMember: 2</code>。这里的 2 数的是 Pod，GPU 数量要另看每个 Pod 的申请。</p>
+  <p>在典型的 <a href="https://volcano.sh/zh-hans/docs/scheduler/actions/">Volcano 调度流程</a>里，<code>enqueue</code> 先判断作业是否具备入队条件。进入分配阶段后，<code>allocate</code> 为各 Pod 找候选节点，<a href="https://volcano.sh/zh-hans/docs/scheduler/plugins/gang/">gang 插件</a>再检查组约束。只找到一个位置时，本轮试排不会把这一个 Pod 单独绑定。等第二个位置也有了，再提交这一组分配。成组策略约束的是放置决策，镜像下载和训练进程仍可能各自失败。</p>
+  <p>最低成员数可以小于总副本数。如果 8 个 worker 里先到 4 个就能训练，平台可以把门槛定为 4，前提是启动器和训练代码确实支持弹性成员。还有一种更隐蔽的错误，作业必须有 1 个协调者和 2 个 worker，却只检查总数 3。若有额外的辅助 Pod，就要核对各角色的最低要求。</p>
+  <h3>卡放得紧一些，还是散一些？</h3>
+  <p>假设两台机器现在都空着，先来四个互相独立的单卡任务。平均分散后是 6 加 6，下一份需要单机 8 卡的作业就只能等。把四个任务尽量放在 A 上，B 还能完整接下它。<a href="https://volcano.sh/zh-hans/docs/scheduler/plugins/binpack/">Binpack</a> 通过节点打分鼓励这种紧凑放置。若四个任务都在大量解码视频，同机 CPU 和网络竞争又可能抵消收益。</p>
+  <p>机器之间的距离同样重要。频繁交换数据的训练进程可能更适合同一机架。在线服务的多个独立副本往往要分散到不同故障域。还要区分机架之间的网络与<a href="/learn/nvlink-pcie/">单机内 NVLink、PCIe 的连接</a>，只指定机架无法保证进程拿到链路最好的那几张卡。</p>
+
+  <h2 id="kueue">{toc[3].text}</h2>
+  <p>换一个问题。实验室里有两支团队，白天做训练，晚上跑评测。双方希望平时能借卡，忙起来又能按规则分配。平台已经使用 Kubernetes 默认调度器，主要缺一套管理等待顺序和团队配额的机制。这是 <a href="https://kueue.sigs.k8s.io/docs/overview/">Kueue</a> 的典型使用场景。</p>
+  <h3>提交一份 Job，队列系统会看到什么？</h3>
+  <dl>
+    <div><dt>LocalQueue</dt><dd>用户在自己的命名空间里选一个入口，例如 <code>ml</code> 下的 <code>train</code>。这个入口指向一个集群级队列。不同命名空间的入口可以指向同一份预算。</dd></div>
+    <div><dt>ClusterQueue</dt><dd>管理员在这里定义哪些命名空间可以使用队列、不同硬件的配额、排队策略和抢占规则。它能汇总来自多个入口的申请。</dd></div>
+    <div><dt>ResourceFlavor</dt><dd>描述一类资源，例如用节点标签区分 H100 和 A100。即使两类卡都叫 <code>nvidia.com/gpu</code>，也可以分别记账。若代码只支持其中一类，要把这个要求写进作业约束。</dd></div>
+    <div><dt>Workload</dt><dd>Kueue 用它记录一次作业的资源申请和准入状态。配置相同的一组 Pod 叫 PodSet。上例只有一个 PodSet，数量 2，每个要 4 卡。</dd></div>
+  </dl>
+  <p>对于接入 Kueue 的原生 Job，控制器可以先让它保持挂起。选好资源类型、预留配额后，Workload 会出现 <code>QuotaReserved=True</code>。若配置了额外的 <a href="https://kueue.sigs.k8s.io/docs/concepts/admission_check/">AdmissionCheck</a>，例如等待云上计算资源准备好，还要等适用的检查通过，才能看到 <code>Admitted=True</code>。随后 Job 解除挂起，Job 控制器创建 Pod，通常由 kube-scheduler 完成节点绑定。</p>
+  <p>现在回看第一幅动画。<strong>常规配额检查可以为整个作业一次记下 8 卡额度，物理放置仍然可能只成功一半。</strong>面对这个问题，可以从两个环节入手。</p>
+  <ul>
+    <li><strong>准入前检查拓扑。</strong>配置 <a href="https://kueue.sigs.k8s.io/docs/concepts/topology_aware_scheduling/">Topology-Aware Scheduling（TAS）</a> 后，Kueue 能按节点和机架核算可用容量。动画假设资源类型已关联一份细到主机的拓扑，两个 Pod 要在同一机架。A 和 B 同架，起初只能放下一个，因而继续等待。分配方案确定后，仍需 Pod 调度器执行绑定。</li>
+    <li><strong>准入后等待就绪。</strong>启用 <a href="https://kueue.sigs.k8s.io/docs/tasks/manage/setup_wait_for_pods_ready/"><code>waitForPodsReady</code></a> 时，若在规定时间内没等齐就绪的 Pod，Kueue 可撤销准入、挂起作业并按策略重排。期间已经启动的 Pod 可能占着卡。超时定得比正常的镜像拉取和权重加载还短，作业就可能反复重启。</li>
+  </ul>
+  <p>排队顺序也会改变平均等待时间。设同优先级的队首作业要 8 卡，后来的作业只要 2 卡，而配额只剩 2 卡。<code>StrictFIFO</code> 会让后面的作业一起等。默认的 <code>BestEffortFIFO</code> 允许能放得下的后来者先跑。后一种策略能利用小块空余资源，也需要观察大作业是否一直等不到完整额度。</p>
+  <p class="note">可查阅 Kueue 的 <a href="https://kueue.sigs.k8s.io/docs/concepts/local_queue/">LocalQueue</a>、<a href="https://kueue.sigs.k8s.io/docs/concepts/cluster_queue/">ClusterQueue</a>、<a href="https://kueue.sigs.k8s.io/docs/concepts/resource_flavor/">ResourceFlavor</a> 和 <a href="https://kueue.sigs.k8s.io/docs/concepts/workload/">Workload</a>。跨多个集群挑选执行地点，还可以评估 <a href="https://kueue.sigs.k8s.io/docs/concepts/multikueue/">MultiKueue</a>。</p>
+
+  <h2 id="quota">{toc[4].text}</h2>
+  <p>第二幅图只看<strong>配额账本</strong>。训练和评测两个 ClusterQueue 属于同一个 <a href="https://kueue.sigs.k8s.io/docs/concepts/cohort/">Cohort</a>，即允许共享配额的一组队列。卡型相同，标称配额（<code>nominalQuota</code>）各为 8。训练队列最多借出 4 份（<code>lendingLimit</code>），评测队列最多借入 4 份（<code>borrowingLimit</code>）。两边共享的是额度，图中的格子没有固定的物理卡号。</p>
+  <SchedulingDemo kind="quota" />
+  <p>点「决策」，切换上方两种策略。演示采用 Kueue 的经典抢占算法。训练队列的 <code>reclaimWithinCohort</code> 设为 <code>LowerPriority</code> 时，可以尝试从超出标称配额的队列里抢占低优先级作业。设为 <code>Never</code> 时，不能靠这条规则让借用方提前退出。队列内部能否抢占，还要看 <code>withinClusterQueue</code>。</p>
+  <p>图里特意把评测拆成两个作业。原有的 8 卡评测与训练同优先级，只有后来的 4 卡评测优先级更低。<strong>Kueue 选择的是整个 Workload。</strong>如果评测只有一个不可缩容的低优先级 12 卡作业，即使只差 4 份配额，一旦选它作为抢占对象，整份 12 卡作业都可能停下。把可独立重试的评测拆小，可以降低一次抢占波及的范围。</p>
+  <p>另一个容易被忽略的细节是优先级。Kueue 的 <a href="https://kueue.sigs.k8s.io/docs/concepts/workload_priority_class/">WorkloadPriorityClass</a> 可以只改变作业准入顺序。Pod 在节点放置时的优先级可以保持原值。排在队首的作业也可能要等一台合适的机器。</p>
+
+  <h3>Volcano 也有队列和资源回收</h3>
+  <p>用 Volcano 的 <a href="https://volcano.sh/zh-hans/docs/userguide/user_guide_how_to_use_capacity_plugin/">capacity 插件</a>时，可以给一支团队设置三条线。假设集群有 16 张卡，这个队列配置如下。</p>
+  <div class="limits" aria-label="示例队列在 16 卡集群里保留 4 卡，应得 8 卡，使用上限 12 卡">
+    <div><i></i><i></i><i></i><i></i></div>
+    <div class="ticks"><span>0</span><span>4</span><span>8</span><span>12</span><span>16</span></div>
+  </div>
+  <ul>
+    <li><strong>保留 4 卡</strong>，由 <code>guarantee.resource</code> 指定。这部分保留量不供其他队列借走。</li>
+    <li><strong>应得 8 卡</strong>，由 <code>deserved</code> 指定。其他队列空闲时可以超过应得量，竞争出现时，超出的部分可能被回收。</li>
+    <li><strong>最多 12 卡</strong>，由 <code>capability</code> 指定。即使集群还有空闲资源，也不能突破这条上限。</li>
+  </ul>
+  <p>这三个数字是同一队列的三个边界，不能相加。另一种 <code>proportion</code> 插件按权重计算份额，和 capacity 二选一。启用对应调度动作后，Volcano 用 <code>preempt</code> 处理队内优先级抢占，用 <code>reclaim</code> 从其他队列回收超出应得量的资源。</p>
+  <p class="note">抢占会让应用付出代价。假如一次重启需要重新加载 10 分钟权重，还要重算上次检查点以来的进度，就应该把这些损失计入调度成本。具体策略见 <a href="https://kueue.sigs.k8s.io/docs/concepts/preemption/">Kueue 抢占规则</a>与 <a href="https://volcano.sh/zh-hans/docs/keyfeatures/queueresourcemanagement/">Volcano 队列资源管理</a>。</p>
+
+  <h2 id="yaml">{toc[5].text}</h2>
+  <p>把动画中的申请写成两份独立的 YAML。假设测试集群已配置对应控制器、GPU 插件和 <code>ml</code> 命名空间。两份示例都用 <code>sleep 60</code> 代替训练代码，便于观察排队与放置。它们一旦运行就会实际占用申请的卡，单个容器启动后等待 60 秒自行退出。</p>
+  <h3>VolcanoJob 直接写出最低成员数</h3>
+  <p>假设已创建名为 <code>train</code> 的 Volcano Queue，调度器启用了 gang 插件。这里最重要的是 <code>schedulerName</code> 选定调度器，<code>replicas</code> 要求两个 worker，<code>minAvailable</code> 要求两个都能放下。</p>
+  <Code code={volcanoJob} lang="yaml" theme="github-dark" />
+  <h3>原生 Job 用标签加入 Kueue</h3>
+  <p>这里的 <code>train</code> 指 <code>ml</code> 命名空间里的 LocalQueue，管理员已把它接到具有相应 GPU 配额的 ClusterQueue。Kueue 的 Job 集成会管理挂起与恢复，无需把调度器名字改成 Kueue。</p>
+  <Code code={kueueJob} lang="yaml" theme="github-dark" />
+  <p><code>parallelism: 2</code> 表示期望的并发上限，<code>completions: 2</code> 表示需要成功完成两次。假如一直只能放下一个 Pod，这个独立的睡眠任务也可能分两次跑完。真正的同步训练还需要启动器、进程编号、会合地址和训练代码。仅靠这两份样例无法复现进程互等。</p>
+  <p class="note">对照 <a href="https://kueue.sigs.k8s.io/docs/tasks/run/jobs/">Kueue 原生 Job 示例</a>与 <a href="https://kubernetes.io/docs/concepts/workloads/controllers/job/">Kubernetes Job 语义</a>。两份文件的 <code>kind</code> 都是 Job，所属的 <code>apiVersion</code> 不同，负责管理它们的控制器也不同。</p>
+
+  <h3>Kubernetes 自己能做成组调度吗？</h3>
+  <p>能，但要看版本、开关和作业有没有声明成组策略。上游的<a href="https://kubernetes.io/docs/concepts/scheduling-eviction/gang-scheduling/">原生 Gang Scheduling</a> 从 Kubernetes 1.37 起进入 Beta。按本文核对的 1.38 文档，该能力默认关闭，需启用 <code>GenericWorkload</code> 和对应 API。让原生 Job 自动管理分组还涉及 <code>WorkloadWithJob</code>。动画中的普通逐 Pod 路径没有启用这些能力。</p>
+  <p>排查时看完整的 API 组名。原生 <a href="https://kubernetes.io/docs/concepts/workloads/podgroup-api/">PodGroup</a> 属于 <code>scheduling.k8s.io</code>，成组门槛是 <code>spec.schedulingPolicy.gang.minCount</code>。Volcano 的 PodGroup 属于 <code>scheduling.volcano.sh</code>，使用 <code>spec.minMember</code>。Kueue 的 Workload 又属于 <code>kueue.x-k8s.io</code>。这些对象不能交换使用。</p>
+
+  <h2 id="ecosystem">{toc[6].text}</h2>
+  <p>选框架前先确定自己需要调度的对象。一批作业、一台机器上的资源、一组 Ray 进程和一批推理请求，做决定的时间尺度与可见信息都不一样。</p>
+  <dl class="tools">
+    <div><dt><a href="https://slurm.schedmd.com/overview.html">Slurm</a><small>管理 Linux 集群</small></dt><dd>在超算或专用训练集群，用户用 <code>sbatch</code> 交作业，Slurm 排队、分配节点，<code>srun</code> 能在分配内启动作业步骤。<a href="https://slurm.schedmd.com/sched_config.html">回填调度</a>利用时长估计，让预计不会推迟高优先级作业的短任务先跑。这里准确填写运行时限很重要。</dd></div>
+    <div><dt><a href="https://yunikorn.apache.org/docs/get_started/core_features/">Apache YuniKorn</a><small>按应用组织队列</small></dt><dd>在 Kubernetes 上把同一应用的资源请求联系起来看。需要组织、项目、团队多级队列，同时运行 Spark 和批作业时，可以评估它的层级配额、应用放置和成组策略。</dd></div>
+    <div><dt><a href="https://github.com/kai-scheduler/KAI-Scheduler">KAI Scheduler</a><small>放置多角色 GPU 负载</small></dt><dd>提供 GPU 集群的队列、公平份额、成组与拓扑调度。对于一个推理副本由多组 Pod 构成的场景，要看它能否表达各角色的最低数量，以及哪些角色需要靠近。</dd></div>
+    <div><dt><a href="https://karpenter.sh/docs/concepts/">Karpenter</a><small>补充计算节点</small></dt><dd>根据无法调度的 Pod 和 NodePool 允许的机器类型等约束准备节点。若作业还在队列里挂起，Pod 尚未创建，单靠观察 Pending Pod 的扩容器就看不到这份需求。可另行设计提前扩容，或在支持的环境对接 Kueue 的资源供给检查。</dd></div>
+    <div><dt><a href="https://docs.ray.io/en/latest/core/scheduling/placement-group.html">Ray</a><small>分配运行时资源</small></dt><dd>集群起来后，Ray 给 task 和 actor 分配逻辑资源。Placement Group 可以一次预留多份资源，每一份叫 bundle，必须装进单个 Ray 节点。<code>STRICT_PACK</code> 要求所有份在同一节点，<code>STRICT_SPREAD</code> 要求每份在不同节点。</dd></div>
+  </dl>
+  <p>举个嵌套调度的例子。KubeRay 创建两个 worker Pod，每个在 Ray 中提供 4 个逻辑 GPU。现在 Kubernetes 已把两个 Pod 都放好了。如果 Ray 应用申请一个 8 GPU 的 bundle，仍会一直等。允许跨节点的模型可以申请两份各 4 GPU 的 bundle，并相应调整并行策略。若模型要求单机 8 卡，就得回头改 worker 规格与节点池。</p>
+  <p>同样的术语在不同项目里也会有不同含义。例如 <a href="https://slurm.schedmd.com/gang_scheduling.html">Slurm 的 Gang Scheduling</a> 特指让作业分时轮换使用资源。读到这个词时，先看问题是在讨论一起获得位置，还是轮流获得执行时间。</p>
+
+  <h2 id="cases">{toc[7].text}</h2>
+  <h3>训练集群要让一组进程尽快一起工作</h3>
+  <p><a href="https://volcano.sh/zh-hans/blog/iflytek_case_study/">科大讯飞的公开案例</a>介绍了在大模型训练平台上用 Volcano 做弹性调度和多租户隔离。若现有主要损失来自大量同步训练只启动一部分、剩余进程长时间互等，可以优先验证成组放置。观察第一幅图中的「等待」阶段，看减少了多少已绑定但没做有效计算的 GPU 时间。</p>
+  <p>若平台已经有稳定的 Pod 调度器，难点集中在多个团队共享预算、混合卡型和优先级上，可以先接 Kueue，再测试是否需要 TAS。<a href="https://kueue.sigs.k8s.io/community/adopters/">Kueue 的生产用户目录</a>列出了 Cohere 和 AI21 Labs 在大模型训练集群使用拓扑感知调度的实践。专用超算还有另一条成熟路径，<a href="https://docs.nersc.gov/jobs/">NERSC 用 Slurm 分配节点</a>，再由<a href="https://docs.nersc.gov/machinelearning/launchers/">分布式启动器</a>拉起训练进程。</p>
+  <h3>在线推理还得决定何时扩副本、请求发给谁</h3>
+  <p><a href="https://www.cncf.io/case-studies/china-merchants-bank-2/">招商银行在 CNCF 公开的案例</a>把这几项职责分开。Kueue 管训练队列和准入，Prometheus 与 KEDA 按实时需求扩缩推理服务，HAMi 分配共享加速器资源，Fluid 加速数据集、权重与检查点访问，Ray 承载分布式执行。扩出一台机器后，还要等<a href="/learn/alluxio-vs-juicefs/">权重加载</a>和引擎预热，才能把请求发过去。</p>
+  <p>对<a href="/learn/pd-disaggregation/">分离 Prefill 和 Decode 的服务</a>，一个可用副本可能依赖多种角色。<a href="https://developer.nvidia.com/blog/streamline-complex-ai-inference-on-kubernetes-with-nvidia-grove/">NVIDIA 的 Grove 示例</a>用 Grove 表达角色、启动依赖与扩缩关系，再由 KAI Scheduler 处理成组和拓扑放置。副本就绪后，哪个请求交给哪个实例、哪些序列一起生成下一个 token，分别由服务路由与推理引擎处理。</p>
+  <blockquote>如果计划组合 Kueue 与额外的 Pod 调度器，先确认谁挂起作业、谁记配额、谁创建分组、谁绑定 Pod。还要验证控制器是否支持目标作业类型，以及超时、抢占后谁负责重试。仅安装两套组件，不会自动把两边的队列和组策略关联起来。</blockquote>
+
+  <h2 id="debug">{toc[8].text}</h2>
+  <p>回到开头的双机训练。先找出最早没有完成的一步，再决定该找队列管理员、集群管理员还是训练程序的维护者。</p>
+  <dl>
+    <div><dt>看不到 Pod</dt><dd>先看上层作业有没有挂起。Kueue 查 LocalQueue 指向、Workload 条件、配额和准入检查。Volcano 查 PodGroup 是否已入队、最低资源要求是否满足。若连对应对象都没有，检查队列标签和控制器是否接管了作业。</dd></div>
+    <div><dt>Pod 没有节点</dt><dd>用 <code>kubectl describe pod -n ml POD_NAME</code> 查看目标 Pod 的调度事件。若报 <code>Insufficient nvidia.com/gpu</code>，按每台机器分别数卡。若是标签、污点、亲和性或存储可用区不匹配，加同样配置的机器也不一定有用。</dd></div>
+    <div><dt>已有节点却没启动</dt><dd>Pod 在镜像下载或卷挂载期间也可能显示 Pending。先看 <code>spec.nodeName</code>、容器等待原因和事件，再看镜像仓库、存储和设备分配。</dd></div>
+    <div><dt>都在运行却不训练</dt><dd>逐个核对进程编号、进程总数、会合地址和端口。若有一个进程还在读模型，其他进程可能全等在<a href="/learn/nccl/">集合通信</a>上。Ray 作业还要检查是否有未满足的资源 bundle。</dd></div>
+  </dl>
+  <details>
+    <summary>展开查看两份示例对应的只读排查命令</summary>
+    <p>按已安装的组件选择一组命令。集群级队列信息需要相应的读取权限。详情可参考 <a href="https://kueue.sigs.k8s.io/docs/tasks/troubleshooting/troubleshooting_jobs/">Kueue 排障指南</a>和 <a href="https://kubernetes.io/docs/tasks/debug/debug-application/debug-pods/">Pod 排障指南</a>。</p>
+    <Code code={inspectJobs} lang="bash" theme="github-dark" />
+  </details>
+  <p>最后，给同一个作业记下五个时间点。提交、获准启动、全部绑定、全部就绪、第一次有效训练。假设五个时间依次是 22:00、22:01、22:11、22:13、22:14，那么 14 分钟里只有 1 分钟在等准入，最长的 10 分钟花在等齐节点。此时最值得查的是资源碎片和放置约束。</p>
+  <p>比较调度方案时，固定同一组作业和到达顺序，除了平均 GPU 利用率，还要比较大作业的长尾等待时间、抢占后的重算量、每 GPU 小时完成的样本数。训练和推理混部时，再检查线上请求的首个 token 延迟有没有恶化。</p>
+  <p>继续阅读　<a href="/learn/idle-gpu-workflows/">闲时 GPU 工作流</a> · <a href="/learn/fsdp/">四张 GPU 如何分摊训练状态</a> · <a href="/learn/vllm-pd-mtp/">推理副本如何配比</a></p>
+</ArticleLayout>
+
+<style>
+  :global(.article-hero h1) {
+    max-width: 940px;
+    font-size: clamp(2.35rem, 5.4vw, 4.55rem);
+    line-height: 1.1;
+    text-wrap: balance;
+    word-break: keep-all;
+  }
+  #eight { margin-top: 2.4rem }
+  h2, h3 { text-wrap: balance }
+  p, li, dd { overflow-wrap: anywhere }
+  .note { color: var(--ink-soft); font-size: .88rem }
+  .path { list-style: none; margin: 1.6rem 0; padding: 0; counter-reset: stage }
+  .path li { position: relative; padding: 0 0 1.2rem 3rem; margin: 0; counter-increment: stage }
+  .path li:last-child { padding-bottom: 0 }
+  .path li::before {
+    content: counter(stage,decimal-leading-zero); position: absolute; left: 0; top: 1px;
+    display: grid; place-items: center; width: 2rem; height: 2rem;
+    border-radius: 50%; color: var(--paper-strong); background: var(--accent-dark);
+    font: 600 .88rem Georgia, serif;
+  }
+  .path li:not(:last-child)::after {
+    content: ""; position: absolute; left: 1rem; top: 2.15rem; bottom: 0;
+    border-left: 1px dashed var(--accent);
+  }
+  dl, .limits, details {
+    margin: 1.6rem 0;
+    background: var(--paper-strong);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    font-size: .94rem;
+  }
+  dl > div { display: grid; grid-template-columns: 10.5rem 1fr; gap: 15px; padding: 18px }
+  dl > div + div { border-top: 1px solid var(--line) }
+  dt { font-weight: 700; color: var(--accent-dark); font-size: 1rem }
+  dt small { display: block; color: var(--ink-soft); font-size: .8rem; font-weight: 500 }
+  dd { margin: 0 }
+  .limits { padding: 20px 24px 16px }
+  .limits > div:first-child { display: flex; gap: 2px }
+  .limits i { flex: 1; border-radius: 4px; height: 24px; background: var(--accent-dark) }
+  .limits i:nth-child(2) { background: #79b7aa }
+  .limits i:nth-child(3) { background: #e19862 }
+  .limits i:nth-child(4) { background: var(--paper-muted) }
+  .ticks { display: flex; justify-content: space-between; margin: 4px -7px 0; font-size: .78rem; color: var(--ink-soft) }
+  .ticks span { width: 14px; text-align: center }
+  details { padding: 14px 18px }
+  summary { cursor: pointer; color: var(--accent-dark); font-weight: 650 }
+  details :global(pre) { margin-bottom: 0 }
+  @media (max-width: 620px) {
+    dl > div { grid-template-columns: 1fr; gap: 6px; padding: 14px }
+    dt small { display: inline; margin-left: .8rem }
+    .path li { padding-left: 2.65rem }
+    :global(.article-hero h1) { font-size: clamp(2.05rem, 8.6vw, 2.6rem) }
+  }
+</style>
