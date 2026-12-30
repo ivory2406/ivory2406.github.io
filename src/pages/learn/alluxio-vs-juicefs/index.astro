@@ -1,0 +1,221 @@
+---
+import ArticleLayout from "../../../layouts/ArticleLayout.astro";
+import StorageFlow from "../../../components/StorageFlow.astro";
+
+const toc = [
+  ["traffic", "四台机器要读几份数据？"],
+  ["layers", "对象、文件和缓存"],
+  ["compare", "Alluxio 和 JuiceFS 怎么选？"],
+  ["weights", "推理扩容与权重分发"],
+  ["training", "训练取数与检查点"],
+  ["open-source", "开源存储 Top 3"],
+  ["practice", "业界的三种做法"],
+  ["measure", "怎么验证选型？"],
+].map(([slug, text]) => ({ slug, text, depth: 2 }));
+---
+<ArticleLayout
+  title="Alluxio 和 JuiceFS 怎么选？"
+  description="从四台 GPU 服务器同时下载一份模型说起。沿着权重、训练样本和检查点的读写路径，看懂分布式存储在 AI Infra 里解决什么问题。"
+  chapter="09·B" difficulty="从入门到工程" readingTime="约 12 分钟" updated="2026-12-30"
+  tags={["分布式存储", "Alluxio", "JuiceFS", "权重分发", "训练数据"]} toc={toc}>
+  <p>模型发了新版本，四台机器一起扩容，每台都要等几分钟才能接请求。同一批机器拿去训练，启动很快，跑起来却总在等下一批视频。两次都是 GPU 在等数据，值得优化的环节却不同。</p>
+  <p><strong>权重分发要减少同一批字节的重复下载，训练取数要让下一批样本赶在 GPU 用完上一批之前到达。</strong>如果已有数据散在多个存储系统里，想让集群共享热点数据，可以先看 Alluxio。如果很多程序要在同一个目录下读写文件，希望把内容存进对象存储，可以先看 JuiceFS。</p>
+
+  <h2 id="traffic">{toc[0].text}</h2>
+  <p>把一份 32 GiB 的模型切成 A、B、C、D 四个文件，每个 8 GiB。假设每台机器都运行一个完整的模型副本。存放原件的地方叫<strong>源站</strong>，缓存里找不到数据、再去源站取，叫<strong>回源</strong>。切换下图的读法，留意哪一边的数字变了。</p>
+  <StorageFlow />
+  <p class="note">图中只算文件内容。共享预热从空缓存开始，假设缓存部署在独立节点，每个文件只回源一次，预热完成后再分发，期间没有淘汰或重试。本地命中只统计本次重启。分片训练用相同大小的四包样本替换权重。线条表示流向，动画速度不代表实测带宽。</p>
+  <p>比较「共享预热」和「分片训练」。两者都从源站读 32 GiB，前者要把同一份内容交给四台机器，后者每台只要四分之一。<strong>只看对象存储的流量图，分不清这两种负载。</strong></p>
+
+  <h2 id="layers">{toc[1].text}</h2>
+  <p>一段视频先由 CPU 切片，再交给 GPU 训练，机器宕机后还要换一台继续跑。只把文件存在第一台机器上，后续任务就得追着这台机器跑。<strong>分布式存储把多台机器的磁盘组织成可共享的存储空间</strong>，让任务通过稳定的名字取数据。容量不够可以加存储节点，计算节点也能独立扩缩。</p>
+  <p>读一段视频时，可以把工作拆成两步。先查<strong>元数据</strong>，确定路径、大小、权限和需要的分块。再走<strong>数据路径</strong>，把对应字节读到计算节点。列出一百万个文件很慢，和一个大文件传得很慢，往往要查不同的服务。</p>
+
+  <dl class="layers">
+    <div>
+      <dt>对象存储<small>桶 + 对象键</small></dt>
+      <dd><a href="https://cloud.baidu.com/doc/BOS/s/xjwvyq5g7">百度智能云 BOS</a>（Baidu Object Storage）是托管服务。桶（Bucket）是存放对象的容器。在一个桶里，以 <code>raw/07.mp4</code> 为键上传或读取对象。键里的斜杠可以表示前缀，应用不能据此假定它支持本地文件系统的目录重命名。</dd>
+    </div>
+    <div>
+      <dt>共享文件系统<small>路径 + 文件操作</small></dt>
+      <dd>几台机器挂载同一个目录，旧程序可以继续用 <code>open()</code> 打开 <code>/data/raw/07.mp4</code>，按偏移量读一段。POSIX 规定了一组常用的文件操作及其行为。依赖锁、并发写和重命名的程序还要核对具体实现。</dd>
+    </div>
+    <div>
+      <dt>块存储<small>磁盘 + 地址</small></dt>
+      <dd>云硬盘向操作系统呈现一块按地址读写的盘，通常还要在上面建文件系统。即使云盘支持多机挂载，也需要集群文件系统或应用层协议来协调并发写入。</dd>
+    </div>
+    <div>
+      <dt>缓存<small>靠近计算的副本</small></dt>
+      <dd>把常读的内容放进内存或本机 NVMe 固态盘。已有持久原件时，缓存满了可以淘汰旧块，再读时重新获取。跨机共享缓存还能复用其他节点已经取过的内容，代价是占用集群网络。</dd>
+    </div>
+  </dl>
+  <p><a href="/learn/seaweedfs/">SeaweedFS</a> 是可以自己部署的开源存储系统。Volume Server 把内容写到磁盘，Master 跟踪卷的位置，Filer 管路径与文件元数据。应用可以走文件接口，也可以经 S3 网关使用对象接口。这里的 <strong>S3 兼容</strong>指应用可以用类似 Amazon S3 的接口访问数据。它描述的是接口，背后可能是自建集群，也可能是云服务。</p>
+  <p>共享还要经得住机器故障。常见做法是把完整副本放在不同机器上，或用<strong>纠删码</strong>把数据拆成数据片和校验片，丢失部分分片时能重建。若所有副本都在同一机架，机架断电仍会影响服务。误删又是另一种风险，健康的副本也会同步删除操作，所以还需要版本保留和可恢复的备份。</p>
+
+  <h2 id="compare">{toc[2].text}</h2>
+  <p>最能分清两者的问题是，<strong>桶里已经有一百万个视频，接入后能直接按原来的名字打开吗？</strong>下面以 Alluxio 开源版 2.9.4 的 Master/Worker 架构和 JuiceFS 社区版 1.4.2 为例。</p>
+
+  <h3>Alluxio 把已有数据源接到同一棵目录树上</h3>
+  <p>假设原始视频放在亚马逊的对象存储 Amazon S3，标签放在 Hadoop 分布式文件系统（HDFS）。可以把前者挂到 <code>/video</code>，后者挂到 <code>/labels</code>。这个统一的路径视图叫<strong>统一命名空间</strong>。原先的对象仍在原处，首次访问可以先发现文件信息，无须把所有视频复制一遍。</p>
+  <p>读取 <code>/video/07.mp4</code> 时，Master 提供文件和块的位置。启用缓存后，客户端优先读本地已有的块，其次读其他 Worker 的缓存。都没有时，Worker 再去底层存储读取。第一次加载可能仍然很慢。以后有任务要读同一批块，就有机会省去回源。若其他程序绕过 Alluxio 覆盖源文件，要处理元数据同步与缓存更新。</p>
+
+  <h3>JuiceFS 在对象存储上组织一套文件系统</h3>
+  <p>用 <a href="https://juicefs.com/docs/zh/community/reference/how_to_set_up_object_storage/#百度-bos">BOS 做 JuiceFS 的数据后端</a>，另选 PostgreSQL 等数据库保存元数据。程序向 <code>/mnt/jfs/video/07.mp4</code> 写入文件时，JuiceFS 客户端把内容拆成块存入 BOS，把路径及文件到块的映射交给元数据引擎。其他机器挂载同一个文件系统，就能按相同路径读它。</p>
+  <p>这解释了一个常见误会。<strong>原先直接上传到 BOS 的 <code>raw/07.mp4</code> 不会自动成为 JuiceFS 目录里的文件。</strong>要让它进入这套目录，可用 <code>juicefs sync</code> 等工具导入，安排好迁移期间的容量和增量更新。恢复时也要同时保护元数据与对象块，单独留下一桶块很难还原原来的目录。</p>
+  <div class="comparison">
+    <table>
+      <caption>把同一次读写放到两套系统里看</caption>
+      <thead><tr><th scope="col">要确认的事</th><th scope="col">Alluxio 2.9.4</th><th scope="col">JuiceFS 社区版</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">原数据</th><td>挂载受支持的现有数据源，保留原有对象布局。</td><td>由客户端写入自己的文件布局。已有对象需要导入。</td></tr>
+        <tr><th scope="row">换台机器读</th><td>可以从远端 Worker 读取已缓存的块。</td><td>文件全局共享，本地数据缓存各自维护。A 机器预热后，B 机器仍可能回源。</td></tr>
+        <tr><th scope="row">提前预热</th><td><code>fs load</code> 加载内容。<code>loadMetadata</code> 只加载元数据。</td><td><code>juicefs warmup</code> 填充执行命令所用挂载点的缓存。要考虑下一次任务会落在哪台机器上。</td></tr>
+        <tr><th scope="row">写入成功后</th><td><code>CACHE_THROUGH</code> 同步写入缓存和底层存储。<code>ASYNC_THROUGH</code> 在后台持久化。<code>MUST_CACHE</code> 只写缓存。</td><td>默认在关闭文件或显式同步时等待上传完成。启用 <code>--writeback</code> 可先写本地再上传，期间丢盘有数据丢失风险。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="note">可对照 Alluxio 的<a href="https://github.com/Alluxio/alluxio/blob/v2.9.4/docs/en/overview/Architecture.md">读写路径</a>、<a href="https://github.com/Alluxio/alluxio/blob/v2.9.4/docs/en/core-services/Unified-Namespace.md">挂载与同步</a>和<a href="https://github.com/Alluxio/alluxio/blob/v2.9.4/docs/en/operation/User-CLI.md">预热命令</a>，以及 JuiceFS 的<a href="https://juicefs.com/docs/zh/community/architecture/">技术架构</a>、<a href="https://juicefs.com/docs/zh/community/faq/">已有对象导入说明</a>和<a href="https://juicefs.com/docs/zh/community/guide/cache/">缓存机制</a>。JuiceFS 企业版和云服务另有<a href="https://juicefs.com/docs/zh/cloud/guide/distributed-cache/">分布式缓存组</a>，选型时要对准实际版本。</p>
+  <p>回到那一百万个视频。如果它们已经在 BOS，预处理程序用 SDK 按清单各读一次，可以先保留原有读法。上面的 Alluxio 挂载示例用的是 S3 和 HDFS，接入其他对象服务前要验证连接器、鉴权和分段读取。若下游大量工具都依赖共享目录，可以只把反复使用的处理结果写进 JuiceFS，省去一次全量迁移。</p>
+
+  <h2 id="weights">{toc[3].text}</h2>
+  <p>假设源站到集群的<strong>总有效带宽</strong>是 4 GiB/s。四台机器同时直拉，光传出 128 GiB 就至少需要 <strong>32 秒</strong>。如果先预热一份，源站传出 32 GiB 的下限变成 <strong>8 秒</strong>。这 8 秒之后，缓存还要把四份权重送到各节点。</p>
+  <p>如果共享缓存总共只能发 4 GiB/s，按图中「先预热、后分发」的顺序，还要至少 32 秒，合计至少 40 秒。若缓存能发 32 GiB/s，这一段才会缩短到至少 4 秒。<strong>省下源站流量，能否换来更快的启动，取决于新路径的带宽和预热时机。</strong>提前在发布窗口外预热，或下载一块就分发一块，都会改变等待时间。</p>
+  <h3>让每个副本拿到正确的版本</h3>
+  <ol>
+    <li><strong>发布一份完整清单。</strong>把权重分片、模型配置和分词器写到不可变的版本目录，例如 <code>models/v42/</code>。核对大小和校验值后再发布清单。扩容任务固定读取这个版本，避免同时读到新配置和旧权重。</li>
+    <li><strong>先查本机，再决定从哪里拉。</strong>本机命中可以省去网络下载。新机器多时，用共享缓存，或让先拿到一部分文件的节点把这些块发给其他节点。这叫点对点分发（P2P），<a href="https://github.com/dragonflyoss/dragonfly">Dragonfly</a> 就是一个开源实现。要给并发回源和节点上传限速，给推理通信留出带宽。</li>
+    <li><strong>校验后再切换。</strong>先在临时路径下载，校验通过后再把完整版本暴露给加载器。加载器按模型结构读取张量、放进各张卡的显存，完成必要的初始化与试运行后，才对外接流量。</li>
+  </ol>
+  <p>动画按一机一份算。换成<a href="/learn/parallelism/">张量并行</a>时，四张卡可能合起来才运行一个副本。有的加载器能按分片读取，有的进程会重复扫整份文件。估算下载量时，要数实际有多少个独立读者、每个读者读了多少字节，以及它们能否共享本机缓存。</p>
+
+  <h2 id="training">{toc[4].text}</h2>
+  <p>训练时，数据加载器（DataLoader）不断取样本、解码、做增强，再凑成一批送进 GPU。先做个小实验。假设 CPU 取数和解码要 60 毫秒，GPU 计算要 90 毫秒。处理三批数据，什么时候该开始准备第二批？</p>
+  <figure class="timeline">
+    <figcaption><strong>同样的三批样本，提前准备下一批</strong><span>每格 30 毫秒</span></figcaption>
+    {[
+      { label: "串行", cpu: [1, 6, 11], gpu: [3, 8, 13], time: 450 },
+      { label: "预取", cpu: [1, 3, 6], gpu: [3, 6, 9], time: 330 },
+    ].map(({ label, cpu, gpu, time }) => (
+      <div class="schedule">
+        <div class="duration">{label}<b>{time} ms</b></div>
+        <div class="lane">
+          <span>CPU</span>
+          <div>{cpu.map((start, i) => <i style={`grid-column: ${start} / span 2`}>{i + 1}</i>)}</div>
+        </div>
+        <div class="lane gpu">
+          <span>GPU</span>
+          <div>{gpu.map((start, i) => <i style={`grid-column: ${start} / span 3`}>{i + 1}</i>)}</div>
+        </div>
+      </div>
+    ))}
+  </figure>
+  <p class="note">数字代表批次。示例允许 CPU 与 GPU 并行，留出一批预取空间，忽略额外拷贝和排队开销。串行需要 3 × (60 + 90) = 450 毫秒。预取时第一批先等 60 毫秒，之后 GPU 连续计算三批，合计 330 毫秒。</p>
+  <p>如果取数和解码每批要 120 毫秒，GPU 每 90 毫秒就需要新数据，队列迟早会空。这时应该顺着输入路径定位原因。</p>
+  <ul>
+    <li><strong>大量小文件。</strong>一条样本含视频、字幕和标签，分开请求会产生许多次往返。可以用 <a href="https://github.com/webdataset/webdataset">WebDataset</a> 把相关文件组织成多个 tar 分片，按节点和加载进程分配，再顺序读取。分片过大又会影响负载均衡和随机打乱。</li>
+    <li><strong>长视频只抽几帧。</strong>先统计实际下载量和用到的数据量。若每次都下载整段，优先评估切片、关键帧索引和按范围读取。受视频编码影响，解码一帧往往还需要从前面的关键帧开始。</li>
+    <li><strong>每轮反复读同一批素材。</strong>热点能放进本地盘时，让后续任务尽量复用这些节点。反过来，若只是把远大于缓存容量的数据顺序扫一遍，优先把带宽用满，并检查 CPU 解码是否跟得上。</li>
+  </ul>
+  <h3>训练还会突然变成大规模写入</h3>
+  <p>训练跑到第 10,000 步，很多进程同时保存<strong>检查点（checkpoint）</strong>。恢复训练通常还需要优化器状态、训练步数和随机数状态，有时也要保留数据读取进度。用于部署的一份模型权重往往不足以继续训练。</p>
+  <p>假设全部进程共写 2 TiB，要在 60 秒内持久化，平均有效写带宽就需要约 <strong>34.1 GiB/s</strong>，还没算副本和其他任务的开销。<a href="https://pytorch.org/blog/reducing-checkpointing-times/">PyTorch 的异步检查点方案</a>先把状态从 GPU 暂存到 CPU，再在后台写存储。GPU 可以提前恢复计算，这时新检查点可能还没写完。</p>
+  <p>一个可操作的约定是，所有进程把这一轮的分片写到新目录，等写入完成并核对清单，再由协调者发布完成标记。恢复只选择有标记且分片完备的版本。上一轮可用的检查点要保留到新版本确认成功。</p>
+
+  <h2 id="open-source">{toc[5].text}</h2>
+  <p>这份 Top 3 只比较下列八个提供分布式文件访问能力的开源项目。排序依据是 2026 年 12 月 30 日的 <a href="https://docs.github.com/en/rest/repos/repos#get-a-repository">GitHub 仓库星标数</a>。这个样本反映的是开发者关注度，无法据此推断市场份额或训练吞吐。</p>
+  <ol class="projects">
+    <li>
+      <div><a href="https://github.com/seaweedfs/seaweedfs">SeaweedFS</a><small>36,848 stars</small></div>
+      <p>想用自己的机器保存大量素材，并提供对象和文件接口，可以从它入手。小对象聚合到卷中管理。先核对常用的 S3 操作、Filer 元数据备份和卷副本放置。</p>
+    </li>
+    <li>
+      <div><a href="https://github.com/ceph/ceph">Ceph</a><small>17,370 stars</small></div>
+      <p>同一套集群要为多种业务提供块、文件和对象存储，可以看 <a href="https://docs.ceph.com/en/latest/architecture/">Ceph 的架构</a>。底层 RADOS 负责分布式存储，上层有 RBD 块设备、CephFS 文件系统和 RGW 对象网关。要规划故障恢复、数据重平衡和业务读写之间的带宽。</p>
+    </li>
+    <li>
+      <div><a href="https://github.com/juicedata/juicefs">JuiceFS</a><small>14,898 stars</small></div>
+      <p>已经有对象存储和可运维的数据库，希望多台机器共享目录，可以先试 JuiceFS。用真实的文件数量和并发度测元数据延迟，做一次元数据和对象数据联合恢复。</p>
+    </li>
+  </ol>
+  <p class="note">其余五个样本为 <a href="https://github.com/deepseek-ai/3FS">3FS</a>（13,090）、<a href="https://github.com/Alluxio/alluxio">Alluxio</a>（7,273）、<a href="https://github.com/cubefs/cubefs">CubeFS</a>（5,714）、<a href="https://github.com/gluster/glusterfs">GlusterFS</a>（5,278）和 <a href="https://github.com/moosefs/moosefs">MooseFS</a>（2,019）。百度 BOS 是托管服务，未纳入开源项目比较。星标会随时间变化。</p>
+  <p>如果硬件是成规模的 SSD 存储节点和支持远程直接内存访问的 RDMA 网络，值得单独研究 DeepSeek 的 <a href="https://github.com/deepseek-ai/3FS/blob/vnext/README.md">3FS（Fire-Flyer File System）</a>。它把多机磁盘和网络带宽聚合成共享文件服务，项目公开了训练样本读取和并行检查点写入的场景。对这种集群，实测高并发随机读和集中写入比星标数更有参考价值。</p>
+
+  <h2 id="practice">{toc[6].text}</h2>
+  <p>公开的工程实践里，存储组合往往随访问方式变化。以下是各团队发表文章时描述的系统。</p>
+  <h3>OpenAI 把数据集分片交给训练任务</h3>
+  <p>在 <a href="https://openai.com/index/scaling-kubernetes-to-7500-nodes/">7,500 节点 Kubernetes 集群</a>的介绍中，许多任务直接从 Blob 存储流式读取数据集或检查点分片，也可以把它们缓存在快速的本机临时盘。需要 POSIX 操作的少数场景再使用持久卷。这种做法让任务换机器后仍能找到原件。</p>
+  <h3>Baseten 把同一版本的权重送到许多副本</h3>
+  <p><a href="https://www.baseten.co/blog/how-the-baseten-delivery-network-bdn-makes-cold-starts-fast/">Baseten Delivery Network</a> 在部署阶段把权重镜像到自己管理的源站并生成清单。副本启动时依次查本地盘、集群中的其他节点和镜像源站。很多副本同时启动时，合并重复下载、在节点间分摊回源，能减轻同一时刻的源站压力。</p>
+  <h3>Meta 用共享文件系统承接同步读写</h3>
+  <p><a href="https://engineering.fb.com/2024/03/12/data-center-engineering/building-metas-genai-infrastructure/">Meta 公开的 Llama 3 集群设计</a>通过自研 FUSE 接口把针对闪存优化过的 Tectonic 存储挂到 Linux。FUSE 让用户态程序提供文件系统接口。这里既要持续加载训练数据，也要让数千张 GPU 同步保存和恢复检查点，特别需要关注集中写入时最慢的那批进程。</p>
+
+  <h2 id="measure">{toc[7].text}</h2>
+  <p>从同一份版本清单、同一批机器和相同的并发数开始，按顺序跑四次。先让新节点冷启动，再原地重启，然后换一批本地没有缓存的机器，最后换一个模型版本。分别记录源站发出的字节数、集群内的流量和本机盘的读取量。第三次尤其有用，它能分清收益来自本机盘还是跨节点复用。</p>
+  <ul>
+    <li><strong>推理看就绪时间。</strong>从扩容请求到能接流量，拆开排队、下载、读盘、装载到显存和首次试运行。记录多次运行的 P95（95% 的观测值不超过这个时间），再看整批最后一个副本何时就绪。下载变快而服务仍慢，就继续查加载器和初始化。</li>
+    <li><strong>训练看有效样本数。</strong>记录每秒处理的样本数、等下一批数据的时间、CPU 解码占用和每批实际读取字节数。用内存里已解码的样本做对照，可以估计整个输入流程还有多少改进空间。</li>
+    <li><strong>检查点看能否恢复。</strong>分别记录训练停顿、后台写完和重新加载的时间。在测试环境中让一次写入中断，确认新任务能跳过残缺版本，从上一轮继续训练。</li>
+  </ul>
+  <blockquote>先画出一个文件从哪里来、被谁反复读、丢失后靠什么恢复。已有对象只读一次，可以直接取。多台机器反复读相同内容，评估共享缓存。程序依赖共享目录，再选文件系统。最后用 GPU 少等了多久，判断这层存储值不值得加。</blockquote>
+  <p>继续阅读　<a href="/learn/seaweedfs/">SeaweedFS 的组件与数据路径</a> · <a href="/learn/idle-gpu-workflows/">闲时 GPU 与多模态工作流</a> · <a href="/learn/fsdp/">四张卡如何分摊训练状态</a></p>
+</ArticleLayout>
+
+<style>
+  :global(.article-hero h1) { text-wrap: balance; word-break: keep-all; font-size: clamp(2.35rem, 5.7vw, 4.9rem) }
+  #traffic { margin-top: 2.3rem }
+  .note { color: var(--ink-soft); font-size: .88rem }
+  .layers, .timeline, .projects {
+    margin: 1.6rem 0;
+    background: var(--paper-strong);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    font-size: .94rem;
+  }
+  .layers > div { display: grid; grid-template-columns: 9rem 1fr; gap: 12px; padding: 20px }
+  .layers > div + div, .projects li + li { border-top: 1px solid var(--line) }
+  dt { font-weight: bold; color: var(--accent-dark); font-size: 1.04rem }
+  dt small { display: block; color: var(--ink-soft); font-size: .81rem; font-weight: 500 }
+  dd { margin: 0 }
+  .comparison code { white-space: nowrap }
+  .comparison table { display: table; table-layout: fixed; line-height: 1.65; background: var(--paper-strong) }
+  .comparison :is(th, td) { min-width: 0; vertical-align: top; overflow-wrap: anywhere }
+  .comparison th:first-child { width: 8rem }
+  .comparison caption { text-align: left; margin-bottom: 12px; font-weight: 650; color: var(--accent-dark) }
+  .comparison tbody th { background: var(--paper); font-size: .85rem }
+  .timeline { padding: clamp(14px, 3vw, 26px) }
+  .timeline figcaption, .duration, .projects div { display: flex; gap: 8px; align-items: baseline; justify-content: space-between }
+  .timeline figcaption { flex-wrap: wrap }
+  .timeline figcaption span, .projects small { font-size: .8rem; color: var(--ink-soft) }
+  .schedule { margin-top: 1.25rem; font-size: .82rem; font-weight: 600; font-variant-numeric: tabular-nums }
+  .duration b { color: var(--accent-dark); font-size: .94rem }
+  .lane { display: grid; grid-template-columns: 2.3rem 1fr; align-items: center; margin-top: 5px }
+  .lane div {
+    display: grid;
+    grid-template-columns: repeat(15, minmax(0,1fr));
+    background: repeating-linear-gradient(to right, var(--paper-muted) 0 1px, var(--paper) 1px calc(100% / 15));
+    border-radius: 5px;
+  }
+  .lane i { background: #a94a21; margin-right: 1px; border-radius: 4px; color: white; text-align: center; line-height: 1.85rem; font-style: normal }
+  .gpu i { background: var(--accent) }
+  .projects { list-style: decimal-leading-zero; padding: 0 1.3rem 0 3.6rem }
+  .projects li { padding-block: 18px; margin: 0 }
+  .projects li::marker { color: var(--warm); font-weight: 700; font-family: Georgia, serif }
+  .projects a { color: var(--accent-dark) }
+  .projects div a { font-size: 1.15rem; font-weight: 700 }
+  .projects p { margin: 4px 0 0 }
+  @media (max-width: 620px) {
+    .layers > div { grid-template-columns: 1fr; gap: 6px; padding: 15px }
+    dt small { display: inline; margin-left: .8rem }
+    .comparison table, .comparison tbody, .comparison tr, .comparison :is(td, th) { display: block }
+    .comparison table { background: none }
+    .comparison caption { display: block }
+    .comparison thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+    .comparison tr { margin-top: 12px; background: var(--paper-strong) }
+    .comparison th:first-child { width: auto; background: var(--paper-muted) }
+    .comparison td { border-top: 0 }
+    .comparison td::before { display: block; font-weight: bold; font-size: .82rem; color: var(--accent-dark) }
+    .comparison td:nth-child(2)::before { content: "Alluxio 2.9.4" }
+    .comparison td:nth-child(3)::before { content: "JuiceFS 社区版" }
+    .projects { padding: 0 14px 0 2.7rem }
+  }
+</style>

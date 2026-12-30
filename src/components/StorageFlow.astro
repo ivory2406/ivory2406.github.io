@@ -1,0 +1,185 @@
+---
+const pieces = ["A", "B", "C", "D"];
+const scenes = [
+  {
+    id: "direct", label: "直接拉取", origin: 128, total: 128,
+    title: "四台机器各自下载整套权重",
+    note: "每台都要 A 到 D 四个文件。源站重复发送四份，每台接收 32 GiB。",
+  },
+  {
+    id: "shared", label: "共享预热", origin: 32, total: 128,
+    title: "先预热一份，再从集群内分发",
+    note: "橙线只传一份。随后共享缓存沿绿线发出四份，源站少发了 96 GiB，集群内仍要传 128 GiB。",
+  },
+  {
+    id: "local", label: "本地命中", origin: 0, total: 128,
+    title: "同一批机器重启，权重仍在本地",
+    note: "每台本地盘都有完整且校验通过的同一版本。这次无需下载，读盘、装载到显存仍要花时间。",
+  },
+  {
+    id: "train", label: "分片训练", origin: 32, total: 32,
+    title: "换成训练数据，每台只取一个分片",
+    note: "A 到 D 现在是四包不同的训练样本，每包只读一次。即使先预热，第一轮也至少要从源站取 32 GiB。",
+  },
+];
+---
+<figure class="flow">
+  <figcaption>
+    <strong>四台机器，各读什么？</strong>
+    <label class="pause"><input type="checkbox" />暂停动画</label>
+  </figcaption>
+  <fieldset>
+    <legend>选择读取方式</legend>
+    {scenes.map(({ id, label, origin, total, title, note }) => (
+      <div class="choice">
+        <input type="radio" name="storage-mode" id={'flow-' + id} checked={id === "direct"} />
+        <label for={'flow-' + id}>{label}</label>
+        <div class:list={["scene", id]}>
+          <div class="numbers">
+            <div>源站发出<b>{origin} <small>GiB</small></b></div>
+            <div>四台机器合计读取<b>{total} <small>GiB</small></b></div>
+          </div>
+          <div class="map" aria-hidden="true">
+            <div class="source">
+              <svg width="20" height="22" viewBox="0 0 20 22" fill="none" stroke="currentColor" stroke-width="1.5">
+                <ellipse cx="10" cy="4" rx="8" ry="3" />
+                <path d="M2 4v13c0 4 16 4 16 0V4M2 10.5c0 4 16 4 16 0" />
+              </svg>
+              对象存储
+              <span>{id === "local" ? "本次无需回源" : "4 × 8 GiB"}</span>
+            </div>
+            <div class="routes">
+              <svg width="100%" height="100%" viewBox="0 0 400 104" preserveAspectRatio="none">
+                {id === "shared" && (
+                  <g>
+                    <path class="track" d="M200 0V36" />
+                    <path class="packet" d="M200 0V36" />
+                  </g>
+                )}
+                {pieces.map((_, i) => {
+                  const x = 50 + i * 100;
+                  const start = id === "shared" ? 54 : 0;
+                  const y = start + (id === "shared" ? 20 : 42);
+                  const dir = i < 2 ? -1 : 1;
+                  const d = `M200 ${start} V${y - 9} q0 9 ${dir * 9} 9 H${x - dir * 9} q${dir * 9} 0 ${dir * 9} 9 V100`;
+                  return (
+                    <g class="branch">
+                      <path class="track" d={d} />
+                      {id !== "local" && <>
+                        <path class="packet" d={d} />
+                        <path class="tip" d={`M${x - 4} 96l4 5 4-5`} />
+                      </>}
+                    </g>
+                  );
+                })}
+              </svg>
+              {id === "shared" && <span class="cache">共享缓存 · 32 GiB</span>}
+              {id === "local" && <span class="cache">从各自的 NVMe 读</span>}
+            </div>
+            <div class="nodes">
+              {pieces.map((piece, i) => (
+                <div class="node">
+                  节点 {i + 1}
+                  <div class="pieces">
+                    {(id === "train" ? [piece] : pieces).map(letter => <span>{letter}</span>)}
+                  </div>
+                  <b>{id === "train" ? 8 : 32} GiB</b>
+                  <div class="compute">GPU</div>
+                </div>
+              ))}
+            </div>
+          </div>
+          <div class="explain"><strong>{title}</strong>{note}</div>
+        </div>
+      </div>
+    ))}
+  </fieldset>
+</figure>
+
+<style>
+  .flow {
+    margin: 1.6rem 0;
+    padding: clamp(12px, 3vw, 26px);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--paper-strong);
+    font-size: .92rem;
+    line-height: 1.55;
+    --origin: #af4e22;
+  }
+  figcaption, .pause, .source { display: flex; align-items: center; gap: 8px }
+  figcaption { justify-content: space-between; margin-bottom: 16px; font-size: 1.06rem }
+  .pause { font-size: .79rem; color: var(--ink-soft); cursor: pointer; padding: 5px 0 }
+  .pause input { accent-color: var(--accent); margin: 0; width: 16px; height: 16px }
+  fieldset, .nodes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px }
+  fieldset { min-width: 0; padding: 0; border: 0; margin: 0 }
+  legend, .choice input { position: absolute; width: 1px; height: 1px; clip-path: inset(50%) }
+  .choice { display: contents }
+  .choice label {
+    grid-row: 1;
+    padding: 10px 0;
+    border-radius: var(--radius-sm);
+    font-weight: 650;
+    cursor: pointer;
+    background: var(--paper);
+    color: var(--ink-soft);
+    text-align: center;
+  }
+  .choice label:hover { background: var(--accent-soft) }
+  input:focus-visible + label { outline: 2px solid var(--warm); outline-offset: 2px }
+  input:checked + label { background: var(--accent-dark); color: white }
+  .scene { display: none; grid-column: 1 / -1; grid-row: 2; text-align: center }
+  input:checked ~ .scene { display: block }
+  .numbers { display: grid; grid-template-columns: 1fr 1fr; margin: 1.35rem 0; font-size: .82rem; color: var(--ink-soft) }
+  .numbers div + div { border-left: 1px solid var(--line) }
+  .numbers b { display: block; margin-top: 4px; color: var(--accent-dark); font: 600 2rem/1.15 Georgia, serif }
+  .numbers div:first-child b { color: var(--origin) }
+  .numbers small { font: 600 .9rem/1.15 system-ui, sans-serif }
+  .source { margin: auto; width: fit-content; border-radius: 10px; background: var(--ink); color: white; padding: 10px 16px; font-size: .88rem }
+  .source span { color: #fbd4ae; padding-left: 6px; font-variant-numeric: tabular-nums }
+  .local .source { background: var(--paper-muted); color: var(--ink-soft) }
+  .local .source span { color: inherit }
+  .routes { position: relative; height: 104px; color: var(--origin) }
+  .routes path { fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke }
+  .track { stroke: currentColor; opacity: .18; stroke-width: 2.5 }
+  .packet, .tip { stroke: currentColor; stroke-width: 2 }
+  .packet { stroke-dasharray: 6 24; stroke-width: 4; animation: transfer 1.05s linear infinite }
+  .shared .branch { color: var(--accent) }
+  .local .track { stroke: var(--ink-soft); stroke-dasharray: 2 6 }
+  .cache {
+    position: absolute; top: 42px; left: 50%; transform: translate(-50%, -50%);
+    border-radius: 8px; padding: 6px 14px; background: var(--accent-soft); color: var(--accent-dark);
+    font-size: .83rem; font-weight: 650; white-space: nowrap;
+  }
+  .node { padding: 10px 0 0; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; font-size: .85rem }
+  .pieces { display: flex; justify-content: center; gap: 2px; margin: 6px 0; font: 650 .77rem/1.6 system-ui, sans-serif }
+  .pieces span { width: min(20%, 22px); color: #83411d; background: #f6dcc7; border-radius: 3px }
+  .shared .pieces span, .local .pieces span { background: #cde4dd; color: var(--accent-dark) }
+  .node b { font-size: .78rem; font-variant-numeric: tabular-nums }
+  .compute {
+    position: relative; margin-top: 16px; padding: 4px 0; border-radius: 0 0 9px 9px;
+    background: var(--accent-dark); color: white; font: 650 .69rem/1.6 system-ui, sans-serif; letter-spacing: .08em;
+  }
+  .compute::before {
+    content: ""; position: absolute; left: calc(50% - 3px); top: -15px;
+    width: 6px; height: 6px; background: var(--accent); border-radius: 50%;
+    animation: load 1.05s ease-in infinite;
+  }
+  @keyframes transfer { to { stroke-dashoffset: -60 } }
+  @keyframes load { from { transform: translateY(0); opacity: 0 } 30% { opacity: 1 } to { transform: translateY(11px) } }
+  .flow:has(.pause input:checked) .packet { animation-play-state: paused }
+  .flow:has(.pause input:checked) .compute::before { animation-play-state: paused }
+  .explain { text-align: left; color: var(--ink-soft); margin-top: 18px; line-height: 1.7; min-height: 5.4em }
+  .explain strong { display: block; margin-bottom: 4px }
+  @media (max-width: 540px) {
+    figcaption { font-size: .96rem }
+    .choice label, .node, .numbers, .node b, .pause { font-size: .75rem }
+    .pieces { font-size: .64rem; gap: 1px }
+    fieldset, .nodes { gap: 4px }
+    .explain { font-size: .86rem; min-height: 7.2em }
+  }
+  @media (prefers-reduced-motion: reduce), print {
+    .pause { display: none }
+    .packet, .compute::before { animation: none }
+  }
+</style>
